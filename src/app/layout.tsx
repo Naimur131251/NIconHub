@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import SyncManager from "@/components/auth/SyncManager";
+import DisableInspect from "@/components/DisableInspect";
 import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
@@ -63,6 +64,7 @@ export default function RootLayout({
         </a>
         <Header />
         <SyncManager />
+        <DisableInspect />
         <main id="main-content" className="flex-1">
           {children}
         </main>

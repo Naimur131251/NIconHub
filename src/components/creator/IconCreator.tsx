@@ -269,12 +269,12 @@ export default function IconCreator() {
       <div className="flex flex-wrap items-center gap-1.5">
         {PRESETS.map((c) => (
           <button key={c} title={c} onClick={() => { beginTx(); onChange(c); setTimeout(endTx, 0); }}
-            className={`h-6 w-6 rounded-md border ${value === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
+            className={`h-8 w-8 rounded-md border sm:h-6 sm:w-6 ${value === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
             style={{ backgroundColor: c }} />
         ))}
         <input type="color" value={value === "none" || value === "transparent" ? "#ffffff" : value}
           onFocus={beginTx} onBlur={endTx} onChange={(e) => onChange(e.target.value)}
-          className="h-6 w-8 cursor-pointer rounded-md border border-white/20 bg-transparent" title="Custom color" />
+          className="h-8 w-10 cursor-pointer sm:h-6 sm:w-8 rounded-md border border-white/20 bg-transparent" title="Custom color" />
         {allowNone && (
           <button onClick={() => { beginTx(); onChange("none"); setTimeout(endTx, 0); }}
             className={`rounded-md border px-2 py-1 text-[11px] ${value === "none" ? "border-fuchsia-400 text-fuchsia-300" : "border-white/20 text-slate-300"}`}>
@@ -298,7 +298,7 @@ export default function IconCreator() {
           </h1>
           <p className="mt-1 text-sm text-slate-400">Create and customize your own unique icon — shapes, text, freehand drawing, then export SVG, PNG or React code.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button className={btn} onClick={undo} disabled={!past.current.length} title="Ctrl+Z">↩ Undo</button>
           <button className={btn} onClick={redo} disabled={!future.current.length} title="Ctrl+Shift+Z">↪ Redo</button>
           <button className={btn} onClick={remix}>🎲 Remix</button>
@@ -325,7 +325,7 @@ export default function IconCreator() {
               </div>
             )}
             <h2 className={`${panelTitle} mt-4`}>Add shape</h2>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-4 gap-2 sm:grid-cols-3">
               {SHAPES.map((s) => (
                 <button key={s.type} onClick={() => addShape(s.type)} title={`Add ${s.label}`}
                   className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-2.5 text-[11px] font-medium text-slate-300 transition hover:border-fuchsia-400/50 hover:bg-fuchsia-500/10 hover:text-white">
@@ -366,14 +366,14 @@ export default function IconCreator() {
               </button>
               {["#0a1931", "#ffffff", "#7c3aed", "#e11d48", "#facc15"].map((c) => (
                 <button key={c} title={c} onClick={() => commit({ ...design, background: c })}
-                  className={`h-6 w-6 rounded-md border ${design.background === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
+                  className={`h-8 w-8 rounded-md border sm:h-6 sm:w-6 ${design.background === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
                   style={{ backgroundColor: c }} />
               ))}
               <input type="color" title="Custom background"
                 value={design.background === "transparent" ? "#0a1931" : design.background}
                 onFocus={beginTx} onBlur={endTx}
                 onChange={(e) => setDesign({ ...design, background: e.target.value })}
-                className="h-6 w-8 cursor-pointer rounded-md border border-white/20 bg-transparent" />
+                className="h-8 w-10 cursor-pointer sm:h-6 sm:w-8 rounded-md border border-white/20 bg-transparent" />
               <span className="ml-auto hidden text-[11px] text-slate-500 sm:block">
                 {tool === "pen" ? "Pen: draw on canvas" : "Drag elements to move · Delete key removes"}
               </span>
@@ -440,12 +440,12 @@ export default function IconCreator() {
             ) : (
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-white">{selected.name}</span>
+                  <span className="min-w-0 truncate text-sm font-semibold text-white">{selected.name}</span>
                   <div className="flex gap-1">
-                    <button className={`${btn} px-2! py-1! text-xs`} title="Duplicate" onClick={() => duplicate(selected.id)}>⧉</button>
-                    <button className={`${btn} px-2! py-1! text-xs`} title="Bring forward" onClick={() => reorder(selected.id, 1)}>↑</button>
-                    <button className={`${btn} px-2! py-1! text-xs`} title="Send backward" onClick={() => reorder(selected.id, -1)}>↓</button>
-                    <button className={`${btn} px-2! py-1! text-xs hover:border-rose-400/60! hover:text-rose-300`} title="Delete" onClick={() => deleteElement(selected.id)}>🗑</button>
+                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Duplicate" onClick={() => duplicate(selected.id)}>⧉</button>
+                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Bring forward" onClick={() => reorder(selected.id, 1)}>↑</button>
+                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Send backward" onClick={() => reorder(selected.id, -1)}>↓</button>
+                    <button className={`${btn} px-2.5! py-2! text-xs hover:border-rose-400/60! hover:text-rose-300`} title="Delete" onClick={() => deleteElement(selected.id)}>🗑</button>
                   </div>
                 </div>
                 {selected.type === "text" && (
@@ -499,9 +499,9 @@ export default function IconCreator() {
                           style={{ backgroundColor: el.fill !== "none" ? el.fill : el.stroke !== "none" ? el.stroke : "transparent" }} />
                         {el.type === "text" ? `Text “${el.text ?? ""}”` : el.name}
                       </button>
-                      <button title={el.hidden ? "Show" : "Hide"} className="px-1 text-slate-400 hover:text-white"
+                      <button title={el.hidden ? "Show" : "Hide"} className="px-2 py-1 text-slate-400 hover:text-white"
                         onClick={() => updateEl(el.id, { hidden: !el.hidden }, true)}>{el.hidden ? "🙈" : "👁"}</button>
-                      <button title="Delete layer" className="px-1 text-slate-400 hover:text-rose-300"
+                      <button title="Delete layer" className="px-2 py-1 text-slate-400 hover:text-rose-300"
                         onClick={() => deleteElement(el.id)}>✕</button>
                     </li>
                   ))}
@@ -540,7 +540,7 @@ export default function IconCreator() {
                     </span>
                     <button className="text-xs font-medium text-fuchsia-300 hover:text-fuchsia-200"
                       onClick={() => { commit(clone(s.design)); setIconName(s.name); setSelectedId(null); }}>Load</button>
-                    <button className="px-1 text-slate-400 hover:text-rose-300" title="Delete saved design"
+                    <button className="px-2 py-1 text-slate-400 hover:text-rose-300" title="Delete saved design"
                       onClick={() => persist(saved.filter((x) => x.id !== s.id))}>✕</button>
                   </li>
                 ))}

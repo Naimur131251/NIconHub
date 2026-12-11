@@ -49,7 +49,7 @@ export default function IconCard({
         }
         title={favorite ? "Remove from collection" : "Save to collection"}
         onClick={() => toggle(icon)}
-        className={`absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-full text-base transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+        className={`absolute right-1.5 top-1.5 grid h-9 w-9 place-items-center rounded-full text-base transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
           favorite
             ? "bg-rose-500/20 text-rose-400 opacity-100"
             : "text-slate-400 opacity-0 hover:bg-white/10 hover:text-rose-300 focus:opacity-100 group-hover:opacity-100 max-lg:opacity-60"

@@ -35,7 +35,7 @@ export default function CollectionsExplorer({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex min-w-56 flex-1 items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-1 focus-within:border-fuchsia-400/70">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-2 rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-1 focus-within:border-fuchsia-400/70">
           <span aria-hidden className="text-slate-400">🔍</span>
           <input
             value={term}
@@ -52,7 +52,7 @@ export default function CollectionsExplorer({
           id="category-filter"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="rounded-xl border border-white/15 bg-[#0b1120] px-3 py-2.5 text-sm font-medium text-slate-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-400"
+          className="max-w-full flex-1 rounded-xl border border-white/15 bg-[#0b1120] px-3 py-2.5 sm:flex-none text-sm font-medium text-slate-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-400"
         >
           <option value="all">All categories</option>
           {categories.map((c) => (
@@ -84,7 +84,7 @@ export default function CollectionsExplorer({
                 className="group rounded-3xl border border-white/10 bg-white/[0.03] p-5 transition hover:-translate-y-0.5 hover:border-fuchsia-400/50 hover:bg-white/[0.06]"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-extrabold text-white group-hover:text-fuchsia-200">
+                  <h3 className="min-w-0 break-words font-extrabold text-white group-hover:text-fuchsia-200">
                     {c.name}
                   </h3>
                   <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold text-slate-200">
@@ -107,7 +107,7 @@ export default function CollectionsExplorer({
                   {badge.label}
                 </span>
                 {c.samples && c.samples.length > 0 && (
-                  <div className="mt-4 flex items-center gap-3 border-t border-white/10 pt-4">
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t sm:gap-3 border-white/10 pt-4">
                     {c.samples.slice(0, 6).map((sample) => (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img

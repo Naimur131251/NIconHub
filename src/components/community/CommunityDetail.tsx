@@ -136,12 +136,12 @@ export default function CommunityDetail({
             svg={icon.svg}
             title={icon.title}
             size={256}
-            className="h-56 w-56 sm:h-64 sm:w-64"
+            className="h-48 w-48 max-w-full sm:h-64 sm:w-64"
           />
         </div>
 
         <div>
-          <h1 className="text-4xl font-black tracking-tight text-white">{icon.title}</h1>
+          <h1 className="break-words text-3xl font-black tracking-tight text-white sm:text-4xl">{icon.title}</h1>
           <p className="mt-2 text-slate-400">
             by <span className="font-semibold text-slate-200">{icon.authorName}</span>
             {" · "}
@@ -157,7 +157,7 @@ export default function CommunityDetail({
             </p>
           )}
           {icon.description && (
-            <p className="mt-4 leading-relaxed text-slate-300">{icon.description}</p>
+            <p className="mt-4 break-words leading-relaxed text-slate-300">{icon.description}</p>
           )}
           {icon.tags.length > 0 && (
             <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Tags">

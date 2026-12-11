@@ -99,13 +99,13 @@ export default function IconActions({
     });
 
   const actionBtn =
-    "rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-100 transition hover:border-fuchsia-400/60 hover:bg-white/10 disabled:opacity-50";
+    "rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-center text-sm sm:px-4 font-semibold text-slate-100 transition hover:border-fuchsia-400/60 hover:bg-white/10 disabled:opacity-50";
 
   return (
     <div>
       {/* Preview */}
       <div
-        className="grid min-h-56 place-items-center rounded-2xl border border-white/10"
+        className="grid min-h-48 place-items-center overflow-hidden sm:min-h-56 rounded-2xl border border-white/10"
         style={{
           backgroundImage:
             "repeating-conic-gradient(rgba(255,255,255,0.06) 0% 25%, rgba(255,255,255,0.02) 0% 50%)",
@@ -135,7 +135,7 @@ export default function IconActions({
                 type="button"
                 aria-label={`Color ${c}`}
                 onClick={() => setColor(c)}
-                className={`h-8 w-8 rounded-full border transition ${
+                className={`h-9 w-9 rounded-full border transition ${
                   color === c
                     ? "ring-2 ring-fuchsia-400 ring-offset-2 ring-offset-[#0b1120]"
                     : "border-white/20"
@@ -148,7 +148,7 @@ export default function IconActions({
               value={color}
               onChange={(e) => setColor(e.target.value)}
               aria-label="Custom color"
-              className="h-8 w-10 cursor-pointer rounded-lg border border-white/20 bg-transparent"
+              className="h-9 w-11 cursor-pointer rounded-lg border border-white/20 bg-transparent"
             />
             <span className="font-mono text-xs text-slate-400">{color}</span>
           </div>
@@ -176,7 +176,7 @@ export default function IconActions({
       {error && <p className="mt-4 text-sm font-medium text-rose-300">{error}</p>}
 
       {/* Actions */}
-      <div className="mt-6 flex flex-wrap gap-2.5">
+      <div className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap">
         <button
           type="button"
           aria-pressed={favorite}

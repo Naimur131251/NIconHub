@@ -35,9 +35,9 @@ export default function AuthForm({
         <p className="mt-2 text-sm leading-relaxed text-amber-200/90">
           This server has no database connected, so login is unavailable.
           Everything else works as a guest — your collection is saved in this
-          browser. Site owner: set <code className="rounded bg-black/30 px-1">MONGODB_URI</code>{" "}
-          and <code className="rounded bg-black/30 px-1">BETTER_AUTH_SECRET</code> in{" "}
-          <code className="rounded bg-black/30 px-1">.env.local</code> (see README,
+          browser. Site owner: set <code className="break-all rounded bg-black/30 px-1">MONGODB_URI</code>{" "}
+          and <code className="break-all rounded bg-black/30 px-1">BETTER_AUTH_SECRET</code> in{" "}
+          <code className="break-all rounded bg-black/30 px-1">.env.local</code> (see README,
           Phase 4) and restart.
         </p>
       </div>

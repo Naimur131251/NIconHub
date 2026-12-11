@@ -293,7 +293,7 @@ export default function SearchExplorer({
           )}
           <button
             type="submit"
-            className="shrink-0 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+            className="shrink-0 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 sm:px-5 font-bold text-white transition hover:opacity-90"
           >
             Search
           </button>
@@ -308,7 +308,7 @@ export default function SearchExplorer({
             key={term}
             type="button"
             onClick={() => setQuery(term)}
-            className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition ${
+            className={`rounded-full border px-3.5 py-2 text-sm font-medium transition ${
               query === term
                 ? "border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200"
                 : "border-white/15 bg-white/5 text-slate-300 hover:border-white/40 hover:text-white"
@@ -353,7 +353,7 @@ export default function SearchExplorer({
                 }`}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <label className="sr-only" htmlFor="library-filter">
             Filter by library
           </label>
@@ -361,7 +361,7 @@ export default function SearchExplorer({
             id="library-filter"
             value={libraryFilter}
             onChange={(e) => setLibraryFilter(e.target.value)}
-            className="rounded-xl border border-white/15 bg-[#0b1120] px-3 py-2 text-sm font-medium text-slate-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-400"
+            className="max-w-full flex-1 rounded-xl border border-white/15 bg-[#0b1120] px-3 py-2.5 text-sm sm:flex-none font-medium text-slate-200 focus:outline-none focus:ring-2 focus:ring-fuchsia-400"
           >
             <option value="all">All libraries</option>
             {libraries.map((lib) => (
@@ -376,7 +376,7 @@ export default function SearchExplorer({
                 key={value}
                 type="button"
                 onClick={() => setStyleFilter(value)}
-                className={`rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
+                className={`rounded-full px-3 py-2 text-[13px] font-medium transition ${
                   styleFilter === value
                     ? "bg-white text-slate-900"
                     : "border border-white/15 text-slate-300 hover:border-white/40 hover:text-white"

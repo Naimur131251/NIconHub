@@ -96,14 +96,14 @@ export default function PublishDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/70 p-0 sm:items-center sm:p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Publish icon to the community"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-3xl border border-white/10 bg-[#0b1120] p-6 shadow-2xl"
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0b1120] p-4 sm:rounded-3xl sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -144,7 +144,7 @@ export default function PublishDialog({
           </div>
         ) : (
           <>
-            <div className="mt-4 flex items-center gap-4">
+            <div className="mt-4 flex flex-col gap-4 min-[420px]:flex-row min-[420px]:items-center">
               <span
                 className="grid h-20 w-20 shrink-0 place-items-center rounded-xl border border-white/10"
                 style={checkerStyle}
@@ -178,7 +178,7 @@ export default function PublishDialog({
                   className={input}
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <label className={label}>
                   Category *
                   <select
@@ -254,7 +254,7 @@ export default function PublishDialog({
               </p>
             )}
 
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={onClose}

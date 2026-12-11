@@ -201,7 +201,7 @@ export default function MyCollection() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter saved icons…"
               aria-label="Filter saved icons"
-              className="min-w-56 flex-1 rounded-xl border border-white/15 bg-white/6 px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
+              className="min-w-0 flex-1 basis-56 rounded-xl border border-white/15 bg-white/6 px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
             />
             <select
               value={libraryFilter}

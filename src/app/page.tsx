@@ -46,7 +46,7 @@ export default function HomePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <section className="relative overflow-hidden px-4 pb-14 pt-16 text-center sm:px-6 sm:pt-20">
+      <section className="relative overflow-hidden px-4 pb-12 pt-10 text-center sm:px-6 sm:pb-14 sm:pt-20">
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(168,85,247,0.25),transparent),radial-gradient(ellipse_40%_40%_at_80%_20%,rgba(34,211,238,0.15),transparent)]"
@@ -55,7 +55,7 @@ export default function HomePage({
           <p className="inline-block rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-fuchsia-300">
             All icon libraries · One search
           </p>
-          <h1 className="mt-6 text-5xl font-black tracking-tight text-white sm:text-6xl">
+          <h1 className="mt-6 text-4xl font-black min-[420px]:text-5xl tracking-tight text-white sm:text-6xl">
             Every icon.
             <span className="bg-linear-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">
               {" "}
@@ -67,7 +67,7 @@ export default function HomePage({
             the license, customize, and copy or download — or jump to the
             original source with the info button.
           </p>
-          <div className="mt-7 flex flex-wrap justify-center gap-2">
+          <div className="mt-7 flex flex-col items-stretch justify-center gap-2 min-[420px]:flex-row min-[420px]:flex-wrap min-[420px]:items-center">
             <Link
               href="/create"
               className="inline-block rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-5 py-2.5 text-sm font-bold text-fuchsia-100 transition hover:bg-fuchsia-500/25"

@@ -47,7 +47,7 @@ export default function IconDetailModal({
       aria-label={`${icon.name} details`}
     >
       <div
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0b1120] p-6 shadow-2xl sm:rounded-3xl"
+        className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/10 bg-[#0b1120] p-4 sm:p-6 shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -63,7 +63,7 @@ export default function IconDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded-full border border-white/15 px-3 py-1.5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 text-slate-300 transition hover:bg-white/10 hover:text-white"
           >
             ✕
           </button>
@@ -81,7 +81,7 @@ export default function IconDetailModal({
               Read license
             </a>
           )}
-          <span className="text-xs text-slate-500">{icon.id}</span>
+          <span className="break-all text-xs text-slate-500">{icon.id}</span>
         </div>
 
         <div className="mt-5">

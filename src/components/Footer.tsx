@@ -4,7 +4,7 @@ import { Logo } from "./Header";
 export default function Footer() {
   return (
     <footer id="about" className="border-t border-white/10 bg-[#05080f]">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:gap-10 sm:py-14 sm:px-6 md:grid-cols-3">
         <div>
           <Logo />
           <p className="mt-4 text-sm leading-relaxed text-slate-400">
@@ -44,12 +44,12 @@ export default function Footer() {
           aria-label="Footer"
           className="mb-3 flex flex-wrap justify-center gap-x-5 gap-y-2"
         >
-          <Link href="/about" className="hover:text-slate-300">About</Link>
-          <Link href="/licenses" className="hover:text-slate-300">Licenses</Link>
-          <Link href="/privacy" className="hover:text-slate-300">Privacy</Link>
-          <Link href="/terms" className="hover:text-slate-300">Terms</Link>
-          <Link href="/community" className="hover:text-slate-300">Community</Link>
-          <Link href="/create" className="hover:text-slate-300">Create</Link>
+          <Link href="/about" className="py-1 hover:text-slate-300">About</Link>
+          <Link href="/licenses" className="py-1 hover:text-slate-300">Licenses</Link>
+          <Link href="/privacy" className="py-1 hover:text-slate-300">Privacy</Link>
+          <Link href="/terms" className="py-1 hover:text-slate-300">Terms</Link>
+          <Link href="/community" className="py-1 hover:text-slate-300">Community</Link>
+          <Link href="/create" className="py-1 hover:text-slate-300">Create</Link>
         </nav>
         NIconHub — built by <span className="font-semibold text-slate-300">MD Naimur Rahman</span>
       </div>

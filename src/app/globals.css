@@ -10,6 +10,7 @@ html {
 }
 
 body {
+  overflow-x: clip;
   background-color: #070b14;
   color: #e2e8f0;
   font-family: var(--font-sans);
@@ -37,5 +38,14 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Prevent iOS Safari auto-zoom when focusing small form fields */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
