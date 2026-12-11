@@ -174,7 +174,7 @@ export default function CommunityDetail({
             </ul>
           )}
 
-          <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="mt-6 rounded-2xl border border-white/10 bg-white/3 p-4">
             <p className="flex flex-wrap items-center gap-2">
               <span
                 className={`rounded-full px-2.5 py-1 text-xs font-bold ${
@@ -216,7 +216,7 @@ export default function CommunityDetail({
           <div className="mt-6 flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
+              className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
               onClick={() => {
                 triggerDownload(
                   new Blob([icon.svg], { type: "image/svg+xml" }),

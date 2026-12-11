@@ -40,6 +40,17 @@ export default function Footer() {
         </div>
       </div>
       <div className="border-t border-white/10 py-5 text-center text-sm text-slate-500">
+        <nav
+          aria-label="Footer"
+          className="mb-3 flex flex-wrap justify-center gap-x-5 gap-y-2"
+        >
+          <Link href="/about" className="hover:text-slate-300">About</Link>
+          <Link href="/licenses" className="hover:text-slate-300">Licenses</Link>
+          <Link href="/privacy" className="hover:text-slate-300">Privacy</Link>
+          <Link href="/terms" className="hover:text-slate-300">Terms</Link>
+          <Link href="/community" className="hover:text-slate-300">Community</Link>
+          <Link href="/create" className="hover:text-slate-300">Create</Link>
+        </nav>
         NIconHub — built by <span className="font-semibold text-slate-300">MD Naimur Rahman</span>
       </div>
     </footer>

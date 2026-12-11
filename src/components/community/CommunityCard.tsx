@@ -38,7 +38,7 @@ export default function CommunityCard({ icon }: { icon: PublishedIcon }) {
     <li>
       <Link
         href={`/community/${icon.id}`}
-        className="group flex h-full flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-5 text-center transition hover:border-fuchsia-400/50 hover:bg-white/[0.06]"
+        className="group flex h-full flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/3 px-3 py-5 text-center transition hover:border-fuchsia-400/50 hover:bg-white/6"
       >
         <span
           className="grid h-20 w-20 place-items-center rounded-xl border border-white/10"

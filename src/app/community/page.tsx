@@ -46,7 +46,7 @@ export default function CommunityPage({
           <div className="h-10 w-72 animate-pulse rounded-xl bg-white/5" />
           <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="aspect-[4/5] animate-pulse rounded-2xl bg-white/5" />
+              <div key={i} className="aspect-4/5 animate-pulse rounded-2xl bg-white/5" />
             ))}
           </div>
         </div>

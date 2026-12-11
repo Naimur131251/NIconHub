@@ -20,7 +20,7 @@ export default function LoginPage() {
       <p className="mt-3 text-center text-slate-400">
         Log in to sync your collection and designs across devices.
       </p>
-      <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
+      <div className="mt-8 rounded-3xl border border-white/10 bg-white/3 p-6 sm:p-8">
         <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl bg-white/5" />}>
           <AuthForm mode="login" configured={isAuthConfigured()} />
         </Suspense>

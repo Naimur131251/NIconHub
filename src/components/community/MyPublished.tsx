@@ -84,7 +84,7 @@ export default function MyPublished() {
       {error && <p className="mt-3 text-sm font-medium text-rose-300">{error}</p>}
 
       {icons.length === 0 ? (
-        <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-12 text-center">
+        <div className="mt-6 rounded-3xl border border-white/10 bg-white/3 px-6 py-12 text-center">
           <p className="text-4xl" aria-hidden>🌍</p>
           <p className="mt-3 text-lg font-bold text-white">Nothing published yet</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-slate-400">
@@ -97,7 +97,7 @@ export default function MyPublished() {
           {icons.map((icon) => (
             <li
               key={icon.id}
-              className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-5 text-center"
+              className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/3 px-3 py-5 text-center"
             >
               <span
                 className="grid h-16 w-16 place-items-center rounded-xl border border-white/10"

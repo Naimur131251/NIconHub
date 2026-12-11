@@ -8,7 +8,7 @@ import { signOut, useSession } from "@/lib/auth-client";
 export function Logo() {
   return (
     <span className="flex items-center gap-2.5">
-      <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-lg font-black text-white shadow-lg shadow-fuchsia-500/25">
+      <span className="grid h-9 w-9 place-items-center rounded-xl bg-linear-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-lg font-black text-white shadow-lg shadow-fuchsia-500/25">
         N
       </span>
       <span className="text-xl font-extrabold tracking-tight text-white">
@@ -37,7 +37,7 @@ export default function Header() {
         <Link href="/" aria-label="NIconHub home">
           <Logo />
         </Link>
-        <nav className="flex items-center gap-1 overflow-x-auto whitespace-nowrap text-sm font-medium text-slate-300 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav aria-label="Main navigation" className="flex items-center gap-1 overflow-x-auto whitespace-nowrap text-sm font-medium text-slate-300 scrollbar-none [&::-webkit-scrollbar]:hidden">
           {NAV.map((item) => {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -62,9 +62,15 @@ export default function Header() {
               </Link>
             );
           })}
-          <a href="#about" className="hidden rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white sm:block">
+          <Link
+            href="/about"
+            aria-current={pathname === "/about" ? "page" : undefined}
+            className={`hidden rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white sm:block ${
+              pathname === "/about" ? "bg-white/10 text-white" : ""
+            }`}
+          >
             About
-          </a>
+          </Link>
           {!isPending &&
             (user ? (
               <span className="ml-1 flex items-center gap-1">
@@ -94,7 +100,7 @@ export default function Header() {
                 </Link>
                 <Link
                   href="/register"
-                  className="hidden rounded-lg bg-gradient-to-r from-violet-500 to-fuchsia-500 px-3 py-2 font-semibold text-white transition hover:opacity-90 sm:block"
+                  className="hidden rounded-lg bg-linear-to-r from-violet-500 to-fuchsia-500 px-3 py-2 font-semibold text-white transition hover:opacity-90 sm:block"
                 >
                   Register
                 </Link>

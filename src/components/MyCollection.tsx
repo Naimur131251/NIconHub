@@ -180,7 +180,7 @@ export default function MyCollection() {
       {error && <p className="mt-3 text-sm font-medium text-rose-300">{error}</p>}
 
       {favorites.length === 0 ? (
-        <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-14 text-center">
+        <div className="mt-6 rounded-3xl border border-white/10 bg-white/3 px-6 py-14 text-center">
           <p className="text-4xl" aria-hidden>♡</p>
           <p className="mt-3 text-lg font-bold text-white">Your collection is empty</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-slate-400">
@@ -188,7 +188,7 @@ export default function MyCollection() {
           </p>
           <Link
             href="/"
-            className="mt-5 inline-block rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+            className="mt-5 inline-block rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
           >
             Search icons
           </Link>
@@ -201,7 +201,7 @@ export default function MyCollection() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter saved icons…"
               aria-label="Filter saved icons"
-              className="min-w-56 flex-1 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
+              className="min-w-56 flex-1 rounded-xl border border-white/15 bg-white/6 px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
             />
             <select
               value={libraryFilter}
@@ -253,7 +253,7 @@ export default function MyCollection() {
       </div>
 
       {designs.length === 0 ? (
-        <div className="mt-6 rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-12 text-center">
+        <div className="mt-6 rounded-3xl border border-white/10 bg-white/3 px-6 py-12 text-center">
           <p className="text-4xl" aria-hidden>🎨</p>
           <p className="mt-3 text-lg font-bold text-white">No created icons yet</p>
           <p className="mx-auto mt-1 max-w-sm text-sm text-slate-400">
@@ -265,7 +265,7 @@ export default function MyCollection() {
           {designs.map((saved) => (
             <li
               key={saved.id}
-              className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-5 text-center"
+              className="flex flex-col items-center gap-2 rounded-2xl border border-white/10 bg-white/3 px-3 py-5 text-center"
             >
               <span
                 className="grid h-16 w-16 place-items-center rounded-xl border border-white/10"

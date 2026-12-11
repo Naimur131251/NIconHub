@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import SearchExplorer from "@/components/SearchExplorer";
+import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 
 async function ExplorerFromSearchParams({
   searchParams,
@@ -23,8 +24,28 @@ export default function HomePage({
 }: {
   searchParams: Promise<{ q?: string; prefix?: string }>;
 }) {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE_NAME,
+    url: siteUrl(),
+    description: SITE_DESCRIPTION,
+    author: { "@type": "Person", name: "MD Naimur Rahman" },
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${siteUrl()}/?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
+  };
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <section className="relative overflow-hidden px-4 pb-14 pt-16 text-center sm:px-6 sm:pt-20">
         <div
           aria-hidden
@@ -36,7 +57,7 @@ export default function HomePage({
           </p>
           <h1 className="mt-6 text-5xl font-black tracking-tight text-white sm:text-6xl">
             Every icon.
-            <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">
+            <span className="bg-linear-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">
               {" "}
               One hub.
             </span>

@@ -109,7 +109,7 @@ export default function CommunityGallery({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search community icons…"
           aria-label="Search community icons"
-          className="min-w-56 flex-1 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
+          className="min-w-56 flex-1 rounded-xl border border-white/15 bg-white/6 px-4 py-2.5 text-white placeholder:text-slate-500 focus:border-fuchsia-400/70 focus:outline-none sm:max-w-sm"
         />
         <select
           value={category}
@@ -141,13 +141,13 @@ export default function CommunityGallery({
       {status === "loading" && (
         <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6" aria-label="Loading community icons">
           {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="aspect-[4/5] animate-pulse rounded-2xl bg-white/5" />
+            <div key={i} className="aspect-4/5 animate-pulse rounded-2xl bg-white/5" />
           ))}
         </div>
       )}
 
       {status === "not-configured" && (
-        <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-14 text-center">
+        <div className="mt-8 rounded-3xl border border-white/10 bg-white/3 px-6 py-14 text-center">
           <p className="text-4xl" aria-hidden>🌍</p>
           <p className="mt-3 text-lg font-bold text-white">
             The community gallery is not configured yet
@@ -159,7 +159,7 @@ export default function CommunityGallery({
           </p>
           <Link
             href="/create"
-            className="mt-5 inline-block rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+            className="mt-5 inline-block rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
           >
             🎨 Create an icon
           </Link>
@@ -167,7 +167,7 @@ export default function CommunityGallery({
       )}
 
       {status === "error" && (
-        <div className="mt-8 rounded-3xl border border-rose-400/30 bg-rose-500/[0.06] px-6 py-12 text-center">
+        <div className="mt-8 rounded-3xl border border-rose-400/30 bg-rose-500/6 px-6 py-12 text-center">
           <p className="text-lg font-bold text-white">Could not load community icons</p>
           <p className="mt-1 text-sm text-slate-400">Check your connection and try again.</p>
           <button
@@ -181,7 +181,7 @@ export default function CommunityGallery({
       )}
 
       {status === "ready" && icons.length === 0 && (
-        <div className="mt-8 rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-14 text-center">
+        <div className="mt-8 rounded-3xl border border-white/10 bg-white/3 px-6 py-14 text-center">
           <p className="text-4xl" aria-hidden>🎨</p>
           <p className="mt-3 text-lg font-bold text-white">
             {debouncedQuery || category !== "all"
@@ -195,7 +195,7 @@ export default function CommunityGallery({
           </p>
           <Link
             href="/create"
-            className="mt-5 inline-block rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+            className="mt-5 inline-block rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
           >
             🎨 Create &amp; publish
           </Link>

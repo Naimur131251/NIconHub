@@ -129,7 +129,7 @@ export default function PublishDialog({
             <div className="mt-5 flex justify-center gap-2">
               <Link
                 href={`/community/${published.id}`}
-                className="rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+                className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
               >
                 View icon
               </Link>
@@ -212,7 +212,7 @@ export default function PublishDialog({
                       className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition ${
                         license === key
                           ? "border-fuchsia-400/60 bg-fuchsia-500/10"
-                          : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]"
+                          : "border-white/10 bg-white/3 hover:bg-white/6"
                       }`}
                     >
                       <input
@@ -266,7 +266,7 @@ export default function PublishDialog({
                 type="button"
                 onClick={submit}
                 disabled={busy || title.trim().length < 2}
-                className="rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90 disabled:opacity-50"
               >
                 {busy ? "Publishing…" : session?.user ? "🌍 Publish icon" : "Login to publish"}
               </button>

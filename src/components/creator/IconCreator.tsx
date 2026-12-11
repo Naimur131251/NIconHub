@@ -294,7 +294,7 @@ export default function IconCreator() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">
-            Icon <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">Creator</span>
+            Icon <span className="bg-linear-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">Creator</span>
           </h1>
           <p className="mt-1 text-sm text-slate-400">Create and customize your own unique icon — shapes, text, freehand drawing, then export SVG, PNG or React code.</p>
         </div>
@@ -314,8 +314,8 @@ export default function IconCreator() {
           <section className={panel}>
             <h2 className={panelTitle}>Tools</h2>
             <div className="mb-3 grid grid-cols-2 gap-2">
-              <button onClick={() => setTool("select")} className={`${btn} ${tool === "select" ? "!border-fuchsia-400/60 !bg-fuchsia-500/15 text-white" : ""}`}>↖ Select</button>
-              <button onClick={() => setTool("pen")} className={`${btn} ${tool === "pen" ? "!border-fuchsia-400/60 !bg-fuchsia-500/15 text-white" : ""}`}>✏️ Pen</button>
+              <button onClick={() => setTool("select")} className={`${btn} ${tool === "select" ? "border-fuchsia-400/60 bg-fuchsia-500/15 text-white" : ""}`}>↖ Select</button>
+              <button onClick={() => setTool("pen")} className={`${btn} ${tool === "pen" ? "border-fuchsia-400/60 bg-fuchsia-500/15 text-white" : ""}`}>✏️ Pen</button>
             </div>
             {tool === "pen" && (
               <div className="space-y-3">
@@ -352,7 +352,7 @@ export default function IconCreator() {
 
         {/* Center: canvas */}
         <div className="order-1 lg:order-2">
-          <div className={`${panel} !p-3 sm:!p-4`}>
+          <div className={`${panel} p-3! sm:p-4!`}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-xs font-medium text-slate-300">
                 <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-fuchsia-500" />
@@ -379,7 +379,7 @@ export default function IconCreator() {
               </span>
             </div>
 
-            <div className={`relative mx-auto aspect-square w-full max-w-[560px] overflow-hidden rounded-2xl border border-white/15 ${design.background === "transparent" ? checker : ""}`}
+            <div className={`relative mx-auto aspect-square w-full max-w-140 overflow-hidden rounded-2xl border border-white/15 ${design.background === "transparent" ? checker : ""}`}
               style={design.background !== "transparent" ? { backgroundColor: design.background } : undefined}>
               <svg ref={svgRef} viewBox="0 0 100 100" className={`h-full w-full touch-none ${tool === "pen" ? "cursor-crosshair" : ""}`}
                 onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerLeave={onCanvasUp}>
@@ -413,7 +413,7 @@ export default function IconCreator() {
               </svg>
               {design.elements.length === 0 && (
                 <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                  <p className="max-w-[240px] text-sm text-slate-400">Empty canvas — add a shape, pick a template, or draw with the pen.</p>
+                  <p className="max-w-60 text-sm text-slate-400">Empty canvas — add a shape, pick a template, or draw with the pen.</p>
                 </div>
               )}
             </div>
@@ -442,10 +442,10 @@ export default function IconCreator() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">{selected.name}</span>
                   <div className="flex gap-1">
-                    <button className={`${btn} !px-2 !py-1 text-xs`} title="Duplicate" onClick={() => duplicate(selected.id)}>⧉</button>
-                    <button className={`${btn} !px-2 !py-1 text-xs`} title="Bring forward" onClick={() => reorder(selected.id, 1)}>↑</button>
-                    <button className={`${btn} !px-2 !py-1 text-xs`} title="Send backward" onClick={() => reorder(selected.id, -1)}>↓</button>
-                    <button className={`${btn} !px-2 !py-1 text-xs hover:!border-rose-400/60 hover:text-rose-300`} title="Delete" onClick={() => deleteElement(selected.id)}>🗑</button>
+                    <button className={`${btn} px-2! py-1! text-xs`} title="Duplicate" onClick={() => duplicate(selected.id)}>⧉</button>
+                    <button className={`${btn} px-2! py-1! text-xs`} title="Bring forward" onClick={() => reorder(selected.id, 1)}>↑</button>
+                    <button className={`${btn} px-2! py-1! text-xs`} title="Send backward" onClick={() => reorder(selected.id, -1)}>↓</button>
+                    <button className={`${btn} px-2! py-1! text-xs hover:border-rose-400/60! hover:text-rose-300`} title="Delete" onClick={() => deleteElement(selected.id)}>🗑</button>
                   </div>
                 </div>
                 {selected.type === "text" && (
@@ -516,14 +516,14 @@ export default function IconCreator() {
                 className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-fuchsia-400/60" />
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <button className={`${btn} !border-fuchsia-400/50 !bg-fuchsia-500/15 font-semibold text-white`} onClick={exportSvg}>⬇ SVG</button>
-              <button className={`${btn} !border-cyan-400/40 !bg-cyan-500/10 font-semibold text-white`} onClick={exportPng}>⬇ PNG 512</button>
+              <button className={`${btn} border-fuchsia-400/50! bg-fuchsia-500/15! font-semibold text-white`} onClick={exportSvg}>⬇ SVG</button>
+              <button className={`${btn} border-cyan-400/40! bg-cyan-500/10! font-semibold text-white`} onClick={exportPng}>⬇ PNG 512</button>
               <button className={btn} onClick={async () => flash(await copyText(designToSvg(design)) ? "SVG code copied ✓" : "Copy failed")}>Copy SVG</button>
               <button className={btn} onClick={async () => flash(await copyText(designToJsx(design, toComponentName(iconName))) ? "React component copied ✓" : "Copy failed")}>Copy JSX</button>
             </div>
             <button className={`${btn} mt-2 w-full`} onClick={saveDesign}>💾 Save design (this browser)</button>
             <button
-              className={`${btn} mt-2 w-full !border-cyan-400/50 !bg-cyan-500/15 font-semibold text-white disabled:opacity-50`}
+              className={`${btn} mt-2 w-full border-cyan-400/50! bg-cyan-500/15! font-semibold text-white disabled:opacity-50`}
               disabled={design.elements.length === 0}
               onClick={() => setShowPublish(true)}
             >
