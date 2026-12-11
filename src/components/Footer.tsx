@@ -29,7 +29,7 @@ export default function Footer() {
             Coming next
           </h3>
           <ul className="mt-4 space-y-2 text-sm text-slate-400">
-            <li>🎨 Create &amp; customize your own unique icons</li>
+            <li>🎨 <a href="/create" className="text-fuchsia-300 hover:text-fuchsia-200">Create &amp; customize your own unique icons</a> — live now</li>
             <li>🗂️ Accounts and saved collections</li>
             <li>💎 Premium icon previews with source links</li>
           </ul>

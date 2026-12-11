@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 export function Logo() {
   return (
@@ -13,7 +16,14 @@ export function Logo() {
   );
 }
 
+const NAV = [
+  { href: "/", label: "Search" },
+  { href: "/collections", label: "Libraries" },
+  { href: "/create", label: "🎨 Create" },
+];
+
 export default function Header() {
+  const pathname = usePathname();
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#070b14]/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -21,16 +31,23 @@ export default function Header() {
           <Logo />
         </Link>
         <nav className="flex items-center gap-1 text-sm font-medium text-slate-300">
-          <Link href="/" className="rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white">
-            Search
-          </Link>
-          <Link
-            href="/collections"
-            className="rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white"
-          >
-            Libraries
-          </Link>
-          <a href="#about" className="rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white">
+          {NAV.map((item) => {
+            const active =
+              item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white ${
+                  active ? "bg-white/10 text-white" : ""
+                } ${item.href === "/create" ? "border border-fuchsia-400/40 bg-fuchsia-500/10 text-fuchsia-200 hover:bg-fuchsia-500/20" : ""}`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+          <a href="#about" className="hidden rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white sm:block">
             About
           </a>
         </nav>

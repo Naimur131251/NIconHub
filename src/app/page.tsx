@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import SearchExplorer from "@/components/SearchExplorer";
 
 async function ExplorerFromSearchParams({
@@ -45,6 +46,12 @@ export default function HomePage({
             the license, customize, and copy or download — or jump to the
             original source with the info button.
           </p>
+          <Link
+            href="/create"
+            className="mt-7 inline-block rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-5 py-2.5 text-sm font-bold text-fuchsia-100 transition hover:bg-fuchsia-500/25"
+          >
+            🎨 Or create your own icon →
+          </Link>
         </div>
       </section>
 
