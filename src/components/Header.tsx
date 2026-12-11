@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useFavorites } from "@/lib/favorites";
 
 export function Logo() {
   return (
@@ -19,11 +20,13 @@ export function Logo() {
 const NAV = [
   { href: "/", label: "Search" },
   { href: "/collections", label: "Libraries" },
+  { href: "/collection", label: "♥ Collection" },
   { href: "/create", label: "🎨 Create" },
 ];
 
 export default function Header() {
   const pathname = usePathname();
+  const { count } = useFavorites();
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#070b14]/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -44,6 +47,14 @@ export default function Header() {
                 } ${item.href === "/create" ? "border border-fuchsia-400/40 bg-fuchsia-500/10 text-fuchsia-200 hover:bg-fuchsia-500/20" : ""}`}
               >
                 {item.label}
+                {item.href === "/collection" && count > 0 && (
+                  <span
+                    aria-label={`${count} saved icons`}
+                    className="ml-1.5 rounded-full bg-rose-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white"
+                  >
+                    {count}
+                  </span>
+                )}
               </Link>
             );
           })}

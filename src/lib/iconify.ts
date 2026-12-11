@@ -23,8 +23,19 @@ export function parseIconId(id: string): { prefix: string; name: string } {
   return { prefix, name: rest.join(":") };
 }
 
-/** SVG preview URL served by Iconify, tinted for the dark UI. */
+/**
+ * SVG preview URL proxied through our own /api/svg route, tinted for the
+ * dark UI. Proxying (instead of loading api.iconify.design directly in the
+ * browser) keeps previews working even when a visitor's network, DNS, or
+ * ad-blocker blocks the Iconify domain.
+ */
 export function iconSvgUrl(prefix: string, name: string, color = "#e2e8f0"): string {
+  const params = new URLSearchParams({ icon: `${prefix}:${name}`, color });
+  return `/api/svg?${params.toString()}`;
+}
+
+/** Direct Iconify SVG URL — for absolute contexts like OpenGraph images. */
+export function iconifySvgUrl(prefix: string, name: string, color = "#e2e8f0"): string {
   return `${ICONIFY_API}/${prefix}/${name}.svg?color=${encodeURIComponent(color)}`;
 }
 

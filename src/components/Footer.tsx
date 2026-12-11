@@ -30,7 +30,8 @@ export default function Footer() {
           </h3>
           <ul className="mt-4 space-y-2 text-sm text-slate-400">
             <li>🎨 <a href="/create" className="text-fuchsia-300 hover:text-fuchsia-200">Create &amp; customize your own unique icons</a> — live now</li>
-            <li>🗂️ Accounts and saved collections</li>
+            <li>♥ <a href="/collection" className="text-fuchsia-300 hover:text-fuchsia-200">My Collection — favorites &amp; exports</a> — live now</li>
+            <li>🗂️ Accounts to sync collections across devices</li>
             <li>💎 Premium icon previews with source links</li>
           </ul>
         </div>

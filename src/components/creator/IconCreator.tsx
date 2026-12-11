@@ -70,6 +70,17 @@ export default function IconCreator() {
       const raw = localStorage.getItem(LS_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
       if (raw) setSaved(JSON.parse(raw) as SavedDesign[]);
+      // Handoff from My Collection: "Open in creator" loads that design once.
+      const handoff = localStorage.getItem("niconhub-open-design-v1");
+      if (handoff) {
+        localStorage.removeItem("niconhub-open-design-v1");
+        const parsed = JSON.parse(handoff) as { name?: string; design?: Design };
+        if (parsed.design && Array.isArray(parsed.design.elements)) {
+          setDesign(clone(parsed.design));
+          if (parsed.name) setIconName(parsed.name);
+          setSelectedId(null);
+        }
+      }
     } catch { /* ignore */ }
   }, []);
 

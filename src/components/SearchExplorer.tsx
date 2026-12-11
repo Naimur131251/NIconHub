@@ -37,7 +37,20 @@ export default function SearchExplorer({
   const [selected, setSelected] = useState<IconResult | null>(null);
   const [libraryFilter, setLibraryFilter] = useState("all");
   const [styleFilter, setStyleFilter] = useState<StyleFilter>("all");
+  const [displayCount, setDisplayCount] = useState(96);
+  const [canLoadMore, setCanLoadMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [capped, setCapped] = useState(false);
   const requestSeq = useRef(0);
+  // Load-more bookkeeping: search mode may need library-batch searches
+  // because Iconify caps one search window at 128 results.
+  const moreRef = useRef<{
+    mode: "search" | "browse" | "popular";
+    capped: boolean;
+    batchIndex: number;
+    allPrefixes: string[] | null;
+  }>({ mode: "popular", capped: false, batchIndex: 0, allPrefixes: null });
 
   const load = useCallback(async (q: string, p: string) => {
     const seq = ++requestSeq.current;
@@ -45,6 +58,11 @@ export default function SearchExplorer({
     setError(null);
     setLibraryFilter("all");
     setStyleFilter("all");
+    setDisplayCount(96);
+    setCanLoadMore(false);
+    setLoadMoreError(null);
+    setCapped(false);
+    moreRef.current = { mode: "popular", capped: false, batchIndex: 0, allPrefixes: null };
     try {
       let nextIcons: IconResult[] = [];
       let nextTotal = 0;
@@ -58,15 +76,21 @@ export default function SearchExplorer({
         const data = await res.json();
         nextIcons = data.icons ?? [];
         nextTotal = data.total ?? nextIcons.length;
+        moreRef.current.mode = "search";
+        moreRef.current.capped = Boolean(data.capped);
+        setCapped(Boolean(data.capped));
         nextHeading = p
           ? `“${q.trim()}” in ${nextIcons[0]?.collection?.name ?? p}`
           : `Results for “${q.trim()}”`;
       } else if (p) {
-        const res = await fetch(`/api/collection?prefix=${encodeURIComponent(p)}`);
+        const res = await fetch(
+          `/api/collection?prefix=${encodeURIComponent(p)}&start=0&limit=240`,
+        );
         if (!res.ok) throw new Error("collection");
         const data = await res.json();
         nextIcons = data.icons ?? [];
         nextTotal = data.total ?? nextIcons.length;
+        moreRef.current.mode = "browse";
         nextHeading = `Browsing ${data.collection?.name ?? p}`;
       } else {
         // Curated popular mix so the home page is never empty.
@@ -96,6 +120,11 @@ export default function SearchExplorer({
       setIcons(nextIcons);
       setTotal(nextTotal);
       setHeading(nextHeading);
+      setCanLoadMore(
+        nextIcons.length > 96 ||
+          (moreRef.current.mode === "browse" && nextIcons.length < nextTotal) ||
+          (moreRef.current.capped && !p),
+      );
     } catch {
       if (seq !== requestSeq.current) return;
       setIcons([]);
@@ -135,6 +164,99 @@ export default function SearchExplorer({
       ),
     [icons, libraryFilter, styleFilter],
   );
+  const displayed = visible.slice(0, displayCount);
+
+  const loadMore = async () => {
+    setLoadMoreError(null);
+    // Still have loaded-but-hidden icons: just reveal the next page.
+    if (displayCount < visible.length) {
+      setDisplayCount((n) => n + 96);
+      if (displayCount + 96 >= visible.length && !moreFetchable()) {
+        setCanLoadMore(false);
+      }
+      return;
+    }
+    if (!moreFetchable()) {
+      setCanLoadMore(false);
+      return;
+    }
+    setLoadingMore(true);
+    try {
+      const added = await fetchMore();
+      setDisplayCount((n) => n + 96);
+      if (added === 0) setCanLoadMore(false);
+    } catch {
+      setLoadMoreError("Could not load more icons. Please try again.");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const moreFetchable = () => {
+    const m = moreRef.current;
+    if (m.mode === "browse") return icons.length < total;
+    if (m.mode === "search" && m.capped && !prefix) {
+      return !m.allPrefixes || m.batchIndex * 48 < m.allPrefixes.length;
+    }
+    return false;
+  };
+
+  /** Fetch the next chunk; returns how many new icons were appended. */
+  const fetchMore = async (): Promise<number> => {
+    const m = moreRef.current;
+    if (m.mode === "browse") {
+      const res = await fetch(
+        `/api/collection?prefix=${encodeURIComponent(prefix)}&start=${icons.length}&limit=240`,
+      );
+      if (!res.ok) throw new Error("collection");
+      const data = await res.json();
+      const next: IconResult[] = data.icons ?? [];
+      setIcons((cur) => [...cur, ...next]);
+      setTotal(data.total ?? total);
+      if (icons.length + next.length >= (data.total ?? 0)) setCanLoadMore(false);
+      return next.length;
+    }
+    // Search beyond Iconify's 128 cap: search library batches and merge.
+    let allPrefixes = m.allPrefixes;
+    if (!allPrefixes) {
+      const res = await fetch("/api/collections");
+      if (!res.ok) throw new Error("collections");
+      const data = await res.json();
+      allPrefixes = (data.collections ?? []).map(
+        (c: { prefix: string }) => c.prefix,
+      ) as string[];
+      m.allPrefixes = allPrefixes;
+    }
+    const seen = new Set(icons.map((i) => i.id));
+    const fresh: IconResult[] = [];
+    while (fresh.length < 48 && m.batchIndex * 48 < allPrefixes.length) {
+      const batch = allPrefixes.slice(m.batchIndex * 48, m.batchIndex * 48 + 48);
+      m.batchIndex += 1;
+      const params = new URLSearchParams({
+        q: query.trim(),
+        prefixes: batch.join(","),
+        limit: "128",
+      });
+      const res = await fetch(`/api/search?${params}`);
+      if (!res.ok) throw new Error("search");
+      const data = await res.json();
+      for (const icon of (data.icons ?? []) as IconResult[]) {
+        if (!seen.has(icon.id)) {
+          seen.add(icon.id);
+          fresh.push(icon);
+        }
+      }
+    }
+    if (fresh.length > 0) {
+      setIcons((cur) => [...cur, ...fresh]);
+      setTotal((t) => Math.max(t, icons.length + fresh.length));
+    }
+    if (m.batchIndex * 48 >= allPrefixes.length) {
+      setTotal(icons.length + fresh.length);
+      if (fresh.length === 0) setCanLoadMore(false);
+    }
+    return fresh.length;
+  };
 
   return (
     <section className="mx-auto w-full max-w-7xl px-4 pb-20 sm:px-6">
@@ -220,8 +342,14 @@ export default function SearchExplorer({
           <p className="mt-1 text-sm text-slate-500">
             {loading
               ? "Loading…"
-              : `${visible.length.toLocaleString()} shown${
-                  total > visible.length ? ` · ${total.toLocaleString()} total` : ""
+              : `${displayed.length.toLocaleString()} shown${
+                  total > displayed.length
+                    ? ` · ${total.toLocaleString()}${
+                        capped
+                          ? "+"
+                          : ""
+                      } total`
+                    : ""
                 }`}
           </p>
         </div>
@@ -291,11 +419,28 @@ export default function SearchExplorer({
           </p>
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-          {visible.map((icon) => (
-            <IconCard key={icon.id} icon={icon} onSelect={setSelected} />
-          ))}
-        </div>
+        <>
+          <div className="mt-6 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
+            {displayed.map((icon) => (
+              <IconCard key={icon.id} icon={icon} onSelect={setSelected} />
+            ))}
+          </div>
+          {(canLoadMore || loadingMore) && (
+            <div className="mt-10 text-center">
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="rounded-2xl border border-fuchsia-400/50 bg-fuchsia-500/10 px-8 py-3 font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/20 disabled:opacity-50"
+              >
+                {loadingMore ? "Loading more…" : "Load more icons"}
+              </button>
+              {loadMoreError && (
+                <p className="mt-3 text-sm font-medium text-rose-300">{loadMoreError}</p>
+              )}
+            </div>
+          )}
+        </>
       )}
 
       {selected && (
