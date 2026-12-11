@@ -8,7 +8,8 @@ export interface SavedIcon extends IconResult {
 }
 
 export const FAVORITES_KEY = "niconhub-favorites-v1";
-const EVENT = "niconhub-favorites-changed";
+export const FAVORITES_EVENT = "niconhub-favorites-changed";
+const EVENT = FAVORITES_EVENT;
 
 export function readFavorites(): SavedIcon[] {
   try {
@@ -23,7 +24,7 @@ export function readFavorites(): SavedIcon[] {
   }
 }
 
-function writeFavorites(list: SavedIcon[]) {
+export function writeFavorites(list: SavedIcon[]) {
   try {
     localStorage.setItem(FAVORITES_KEY, JSON.stringify(list));
   } catch {

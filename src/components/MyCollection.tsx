@@ -14,17 +14,11 @@ import { useFavorites, type SavedIcon } from "@/lib/favorites";
 import { licenseBadge, type IconResult } from "@/lib/iconify";
 import IconCard from "./IconCard";
 import IconDetailModal from "./IconDetailModal";
-import { designToSvg, toFileName, type Design } from "./creator/model";
+import { designToSvg, toFileName } from "./creator/model";
+import { DESIGNS_EVENT, readDesigns, writeDesigns, type SavedDesign } from "@/lib/designs";
+import SyncStatus from "./auth/SyncStatus";
 
-const DESIGNS_KEY = "niconhub-designs-v1";
 export const OPEN_DESIGN_KEY = "niconhub-open-design-v1";
-
-interface SavedDesign {
-  id: string;
-  name: string;
-  updatedAt: number;
-  design: Design;
-}
 
 type ExportKind = "sprite" | "json" | "zip";
 
@@ -41,13 +35,15 @@ export default function MyCollection() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(DESIGNS_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
-      if (raw) setDesigns(JSON.parse(raw) as SavedDesign[]);
-    } catch {
-      /* ignore */
-    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
+    setDesigns(readDesigns());
+    const sync = () => setDesigns(readDesigns());
+    window.addEventListener(DESIGNS_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(DESIGNS_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
   const libraries = useMemo(() => {
@@ -109,11 +105,7 @@ export default function MyCollection() {
   const deleteDesign = (id: string) => {
     const next = designs.filter((d) => d.id !== id);
     setDesigns(next);
-    try {
-      localStorage.setItem(DESIGNS_KEY, JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
+    writeDesigns(next);
   };
 
   const openInCreator = (saved: SavedDesign) => {
@@ -138,8 +130,8 @@ export default function MyCollection() {
       </h1>
       <p className="mt-2 max-w-2xl text-slate-400">
         Icons you saved with the heart button, plus icons you created yourself.
-        Everything is stored in this browser — no account needed.
       </p>
+      <SyncStatus />
 
       {/* Saved icons */}
       <div className="mt-10 flex flex-wrap items-end justify-between gap-4">

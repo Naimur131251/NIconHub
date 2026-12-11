@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useFavorites } from "@/lib/favorites";
+import { signOut, useSession } from "@/lib/auth-client";
 
 export function Logo() {
   return (
@@ -27,6 +28,8 @@ const NAV = [
 export default function Header() {
   const pathname = usePathname();
   const { count } = useFavorites();
+  const { data: session, isPending } = useSession();
+  const user = session?.user;
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#070b14]/85 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
@@ -61,6 +64,41 @@ export default function Header() {
           <a href="#about" className="hidden rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white sm:block">
             About
           </a>
+          {!isPending &&
+            (user ? (
+              <span className="ml-1 flex items-center gap-1">
+                <span
+                  className="hidden max-w-32 truncate rounded-lg bg-white/10 px-3 py-2 font-semibold text-white md:block"
+                  title={user.email}
+                >
+                  {user.name || user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white"
+                >
+                  Logout
+                </button>
+              </span>
+            ) : (
+              <span className="ml-1 flex items-center gap-1">
+                <Link
+                  href="/login"
+                  className={`rounded-lg px-3 py-2 transition hover:bg-white/10 hover:text-white ${
+                    pathname === "/login" ? "bg-white/10 text-white" : ""
+                  }`}
+                >
+                  Login
+                </Link>
+                <Link
+                  href="/register"
+                  className="hidden rounded-lg bg-gradient-to-r from-violet-500 to-fuchsia-500 px-3 py-2 font-semibold text-white transition hover:opacity-90 sm:block"
+                >
+                  Register
+                </Link>
+              </span>
+            ))}
         </nav>
       </div>
     </header>

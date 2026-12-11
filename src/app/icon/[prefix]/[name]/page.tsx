@@ -118,7 +118,7 @@ export default async function IconPage({ params }: Props) {
       </nav>
 
       <div className="mt-6 rounded-3xl border border-white/10 bg-[#0b1120] p-6 sm:p-8">
-        <h1 className="wrap-break-words text-3xl font-extrabold text-white sm:text-4xl">
+        <h1 className="break-words text-3xl font-extrabold text-white sm:text-4xl">
           {name} <span className="text-slate-500">icon</span>
         </h1>
         <p className="mt-2 text-slate-400">

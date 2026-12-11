@@ -5,6 +5,7 @@ import {
   Design, IconElement, ShapeType, TEMPLATES, designToJsx, designToSvg,
   elementInnerSvg, makeElement, toComponentName, toFileName, uid,
 } from "./model";
+import { readDesigns, writeDesigns, type SavedDesign } from "@/lib/designs";
 
 const SHAPES: { type: ShapeType; label: string; glyph: string }[] = [
   { type: "circle", label: "Circle", glyph: "●" },
@@ -23,9 +24,6 @@ const SHAPES: { type: ShapeType; label: string; glyph: string }[] = [
 
 const PRESETS = ["#ffffff", "#0a1931", "#e11d48", "#d946ef", "#7c3aed", "#2563eb",
   "#22d3ee", "#10b981", "#facc15", "#f59e0b", "#f97316", "#64748b", "#000000"];
-const LS_KEY = "niconhub-designs-v1";
-
-interface SavedDesign { id: string; name: string; updatedAt: number; design: Design; }
 
 const clone = (d: Design): Design => JSON.parse(JSON.stringify(d)) as Design;
 
@@ -67,9 +65,8 @@ export default function IconCreator() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(LS_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
-      if (raw) setSaved(JSON.parse(raw) as SavedDesign[]);
+      setSaved(readDesigns());
       // Handoff from My Collection: "Open in creator" loads that design once.
       const handoff = localStorage.getItem("niconhub-open-design-v1");
       if (handoff) {
@@ -244,7 +241,7 @@ export default function IconCreator() {
     img.src = url;
   };
 
-  const persist = (list: SavedDesign[]) => { setSaved(list); try { localStorage.setItem(LS_KEY, JSON.stringify(list)); } catch { /* ignore */ } };
+  const persist = (list: SavedDesign[]) => { setSaved(list); writeDesigns(list); };
   const saveDesign = () => {
     const entry: SavedDesign = { id: uid(), name: iconName.trim() || "my-icon", updatedAt: Date.now(), design: clone(design) };
     persist([entry, ...saved]); flash("Design saved in this browser ✓");
