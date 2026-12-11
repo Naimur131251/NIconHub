@@ -74,7 +74,7 @@ export default async function CommunityIconPage({ params }: Ctx) {
         </p>
         <Link
           href="/create"
-          className="mt-6 inline-block rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
+          className="mt-6 inline-block rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-5 py-2.5 font-bold text-white transition hover:opacity-90"
         >
           🎨 Create an icon
         </Link>
