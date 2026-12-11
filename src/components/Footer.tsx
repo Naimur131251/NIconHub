@@ -1,0 +1,43 @@
+import { Logo } from "./Header";
+
+export default function Footer() {
+  return (
+    <footer id="about" className="border-t border-white/10 bg-[#05080f]">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
+        <div>
+          <Logo />
+          <p className="mt-4 text-sm leading-relaxed text-slate-400">
+            Every icon. One hub. NIconHub searches across the world&apos;s open
+            icon libraries in one place, so you can find, preview, customize
+            and copy the icon you need in seconds.
+          </p>
+        </div>
+        <div>
+          <h3 className="text-sm font-bold uppercase tracking-wider text-white">
+            Licenses &amp; sources
+          </h3>
+          <p className="mt-4 text-sm leading-relaxed text-slate-400">
+            Icons belong to their original authors and libraries. Each icon
+            shows its license condition — free, attribution required, or the
+            library&apos;s own terms — and the info button takes you to the
+            original source. Always follow the license shown before using an
+            icon in your project.
+          </p>
+        </div>
+        <div>
+          <h3 className="text-sm font-bold uppercase tracking-wider text-white">
+            Coming next
+          </h3>
+          <ul className="mt-4 space-y-2 text-sm text-slate-400">
+            <li>🎨 Create &amp; customize your own unique icons</li>
+            <li>🗂️ Accounts and saved collections</li>
+            <li>💎 Premium icon previews with source links</li>
+          </ul>
+        </div>
+      </div>
+      <div className="border-t border-white/10 py-5 text-center text-sm text-slate-500">
+        NIconHub — built by <span className="font-semibold text-slate-300">MD Naimur Rahman</span>
+      </div>
+    </footer>
+  );
+}
