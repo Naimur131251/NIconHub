@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "./Header";
 
 export default function Footer() {
@@ -20,8 +21,9 @@ export default function Footer() {
             Icons belong to their original authors and libraries. Each icon
             shows its license condition — free, attribution required, or the
             library&apos;s own terms — and the info button takes you to the
-            original source. Always follow the license shown before using an
-            icon in your project.
+            original source. Community icons are published by their creators
+            under CC0 or CC BY 4.0. Always follow the license shown before
+            using an icon in your project.
           </p>
         </div>
         <div>
@@ -29,9 +31,10 @@ export default function Footer() {
             Coming next
           </h3>
           <ul className="mt-4 space-y-2 text-sm text-slate-400">
-            <li>🎨 <a href="/create" className="text-fuchsia-300 hover:text-fuchsia-200">Create &amp; customize your own unique icons</a> — live now</li>
-            <li>♥ <a href="/collection" className="text-fuchsia-300 hover:text-fuchsia-200">My Collection — favorites &amp; exports</a> — live now</li>
-            <li>🗂️ Accounts to sync collections across devices</li>
+            <li>🎨 <Link href="/create" className="text-fuchsia-300 hover:text-fuchsia-200">Create &amp; customize your own unique icons</Link> — live now</li>
+            <li>🌍 <Link href="/community" className="text-fuchsia-300 hover:text-fuchsia-200">Community gallery — publish &amp; download user icons</Link> — live now</li>
+            <li>♥ <Link href="/collection" className="text-fuchsia-300 hover:text-fuchsia-200">My Collection — favorites &amp; exports</Link> — live now</li>
+            <li>🗂️ Accounts to sync collections across devices — live now</li>
             <li>💎 Premium icon previews with source links</li>
           </ul>
         </div>

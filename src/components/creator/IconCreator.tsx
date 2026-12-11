@@ -6,6 +6,7 @@ import {
   elementInnerSvg, makeElement, toComponentName, toFileName, uid,
 } from "./model";
 import { readDesigns, writeDesigns, type SavedDesign } from "@/lib/designs";
+import PublishDialog from "@/components/community/PublishDialog";
 
 const SHAPES: { type: ShapeType; label: string; glyph: string }[] = [
   { type: "circle", label: "Circle", glyph: "●" },
@@ -54,6 +55,7 @@ export default function IconCreator() {
   const [draftPath, setDraftPath] = useState<{ x: number; y: number }[] | null>(null);
   const [saved, setSaved] = useState<SavedDesign[]>([]);
   const [notice, setNotice] = useState("");
+  const [showPublish, setShowPublish] = useState(false);
   const past = useRef<Design[]>([]);
   const future = useRef<Design[]>([]);
   const [, forceHist] = useState(0);
@@ -520,6 +522,13 @@ export default function IconCreator() {
               <button className={btn} onClick={async () => flash(await copyText(designToJsx(design, toComponentName(iconName))) ? "React component copied ✓" : "Copy failed")}>Copy JSX</button>
             </div>
             <button className={`${btn} mt-2 w-full`} onClick={saveDesign}>💾 Save design (this browser)</button>
+            <button
+              className={`${btn} mt-2 w-full !border-cyan-400/50 !bg-cyan-500/15 font-semibold text-white disabled:opacity-50`}
+              disabled={design.elements.length === 0}
+              onClick={() => setShowPublish(true)}
+            >
+              🌍 Publish to Community
+            </button>
             {saved.length > 0 && (
               <ul className="mt-3 space-y-1.5">
                 {saved.map((s) => (
@@ -540,6 +549,14 @@ export default function IconCreator() {
           </section>
         </div>
       </div>
+      {showPublish && (
+        <PublishDialog
+          design={clone(design)}
+          defaultTitle={iconName}
+          returnTo="/create"
+          onClose={() => setShowPublish(false)}
+        />
+      )}
     </div>
   );
 }

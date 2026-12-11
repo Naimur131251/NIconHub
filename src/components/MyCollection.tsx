@@ -17,6 +17,8 @@ import IconDetailModal from "./IconDetailModal";
 import { designToSvg, toFileName } from "./creator/model";
 import { DESIGNS_EVENT, readDesigns, writeDesigns, type SavedDesign } from "@/lib/designs";
 import SyncStatus from "./auth/SyncStatus";
+import PublishDialog from "./community/PublishDialog";
+import MyPublished from "./community/MyPublished";
 
 export const OPEN_DESIGN_KEY = "niconhub-open-design-v1";
 
@@ -33,6 +35,7 @@ export default function MyCollection() {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<SavedDesign | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
@@ -297,6 +300,13 @@ export default function MyCollection() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setPublishing(saved)}
+                  className="rounded-lg bg-cyan-500/15 px-2.5 py-1.5 text-xs font-bold text-cyan-200 ring-1 ring-cyan-400/40 transition hover:bg-cyan-500/25"
+                >
+                  🌍 Publish
+                </button>
+                <button
+                  type="button"
                   aria-label={`Download ${saved.name} as SVG`}
                   onClick={() =>
                     triggerDownload(
@@ -339,6 +349,17 @@ export default function MyCollection() {
             </li>
           ))}
         </ul>
+      )}
+
+      <MyPublished />
+
+      {publishing && (
+        <PublishDialog
+          design={publishing.design}
+          defaultTitle={publishing.name}
+          returnTo="/collection"
+          onClose={() => setPublishing(null)}
+        />
       )}
 
       {selected && (

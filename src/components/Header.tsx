@@ -21,6 +21,7 @@ export function Logo() {
 const NAV = [
   { href: "/", label: "Search" },
   { href: "/collections", label: "Libraries" },
+  { href: "/community", label: "🌍 Community" },
   { href: "/collection", label: "♥ Collection" },
   { href: "/create", label: "🎨 Create" },
 ];
@@ -36,7 +37,7 @@ export default function Header() {
         <Link href="/" aria-label="NIconHub home">
           <Logo />
         </Link>
-        <nav className="flex items-center gap-1 text-sm font-medium text-slate-300">
+        <nav className="flex items-center gap-1 overflow-x-auto whitespace-nowrap text-sm font-medium text-slate-300 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV.map((item) => {
             const active =
               item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);

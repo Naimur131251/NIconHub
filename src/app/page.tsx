@@ -46,12 +46,20 @@ export default function HomePage({
             the license, customize, and copy or download — or jump to the
             original source with the info button.
           </p>
-          <Link
-            href="/create"
-            className="mt-7 inline-block rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-5 py-2.5 text-sm font-bold text-fuchsia-100 transition hover:bg-fuchsia-500/25"
-          >
-            🎨 Or create your own icon →
-          </Link>
+          <div className="mt-7 flex flex-wrap justify-center gap-2">
+            <Link
+              href="/create"
+              className="inline-block rounded-xl border border-fuchsia-400/50 bg-fuchsia-500/15 px-5 py-2.5 text-sm font-bold text-fuchsia-100 transition hover:bg-fuchsia-500/25"
+            >
+              🎨 Or create your own icon →
+            </Link>
+            <Link
+              href="/community"
+              className="inline-block rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-5 py-2.5 text-sm font-bold text-cyan-100 transition hover:bg-cyan-500/20"
+            >
+              🌍 Browse community icons
+            </Link>
+          </div>
         </div>
       </section>
 
