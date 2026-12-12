@@ -141,7 +141,7 @@ export default function CommunityDetail({
         </div>
 
         <div>
-          <h1 className="break-words text-3xl font-black tracking-tight text-white sm:text-4xl">{icon.title}</h1>
+          <h1 className="wrap-break-words text-3xl font-black tracking-tight text-white sm:text-4xl">{icon.title}</h1>
           <p className="mt-2 text-slate-400">
             by <span className="font-semibold text-slate-200">{icon.authorName}</span>
             {" · "}
@@ -157,7 +157,7 @@ export default function CommunityDetail({
             </p>
           )}
           {icon.description && (
-            <p className="mt-4 break-words leading-relaxed text-slate-300">{icon.description}</p>
+            <p className="mt-4 wrap-break-words leading-relaxed text-slate-300">{icon.description}</p>
           )}
           {icon.tags.length > 0 && (
             <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Tags">
@@ -266,6 +266,19 @@ export default function CommunityDetail({
                 Copy JSX
               </button>
             )}
+            <button
+              type="button"
+              className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-fuchsia-500/25 transition hover:opacity-90 disabled:opacity-50"
+              onClick={async () =>
+                flash(
+                  (await copyText(`<NIcon name="community:${icon.id}" size={24} />`))
+                    ? "NIcon code copied ✓"
+                    : "Copy failed",
+                )
+              }
+            >
+              Copy NIcon
+            </button>
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">

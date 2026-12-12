@@ -71,6 +71,15 @@ export default function IconActions({
       flash("copy-jsx");
     });
 
+  const copyNIcon = () =>
+    run("copy-nicon", async () => {
+      const colorProp = color !== "#ffffff" ? ` color="${color}"` : "";
+      await navigator.clipboard.writeText(
+        `<NIcon name="${icon.prefix}:${icon.name}" size={24}${colorProp} />`,
+      );
+      flash("copy-nicon");
+    });
+
   const downloadSvg = () =>
     run("dl-svg", async () => {
       const svg = await fetchSvg();
@@ -209,19 +218,27 @@ export default function IconActions({
             Open page ↗
           </Link>
         )}
-        <a
-          href={iconSourceUrl(icon.prefix, icon.name)}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
-        >
-          ⓘ Info / Source ↗
-        </a>
         {meta?.author?.url && (
           <a href={meta.author.url} target="_blank" rel="noreferrer" className={actionBtn}>
             Library website ↗
           </a>
         )}
+        <button
+          type="button"
+          className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 text-center text-sm font-bold text-white shadow-lg shadow-fuchsia-500/25 transition hover:opacity-90 disabled:opacity-50"
+          disabled={busy !== null}
+          onClick={copyNIcon}
+        >
+          {copied === "copy-nicon" ? "✓ Copied!" : "Copy NIcon"}
+        </button>
+        <a
+          href={iconSourceUrl(icon.prefix, icon.name)}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-xl bg-linear-to-r from-violet-500 to-fuchsia-500 px-4 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
+        >
+          ⓘ Info / Source ↗
+        </a>
       </div>
     </div>
   );
