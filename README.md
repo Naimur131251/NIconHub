@@ -60,6 +60,7 @@ Whether you are a **developer** needing clean React/JSX components or a **design
 ### 🌍 Community Gallery (`/community`)
 * **Publish Your Work:** Share your custom-made icons with the world under **CC0** (Public Domain) or **CC BY 4.0** (Attribution) licenses.
 * **Discover & Engage:** Search, sort (`Newest`, `Most Liked`, `Most Downloaded`), like, and download community-contributed icons.
+* **Use Anywhere:** Every community icon gets a **Copy NIcon** button — one line (`<NIcon name="community:<id>" size={24} />`) drops it into any React project using the [`niconhub`](https://www.npmjs.com/package/niconhub) package.
 
 ---
 
