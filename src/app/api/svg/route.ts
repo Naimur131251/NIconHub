@@ -10,6 +10,22 @@ import { ICONIFY_API } from "@/lib/iconify";
  * SVGs are cached in memory for the life of the server process.
  */
 
+/**
+ * The npm package fetches this endpoint from other websites (including
+ * localhost during development), so browsers need explicit CORS permission.
+ * This is public, read-only icon data; no credentials are involved.
+ */
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400",
+};
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 const MAX_CONCURRENT = 8;
 let active = 0;
 const waiters: Array<() => void> = [];
@@ -121,7 +137,10 @@ export async function GET(req: NextRequest) {
   const color = req.nextUrl.searchParams.get("color") ?? "";
   const match = icon.match(/^([a-z0-9-]+):([a-z0-9-]+)$/);
   if (!match) {
-    return NextResponse.json({ error: "Invalid icon id." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Invalid icon id." },
+      { status: 400, headers: CORS_HEADERS },
+    );
   }
   const [, prefix, name] = match;
   const url = new URL(`${ICONIFY_API}/${prefix}/${name}.svg`);
@@ -137,6 +156,7 @@ export async function GET(req: NextRequest) {
     }
     return new NextResponse(svg, {
       headers: {
+        ...CORS_HEADERS,
         "Content-Type": "image/svg+xml; charset=utf-8",
         "Cache-Control": "public, max-age=86400, immutable",
       },
@@ -145,7 +165,7 @@ export async function GET(req: NextRequest) {
     console.error(`[api/svg] Both sources failed for ${icon}:`, err);
     return NextResponse.json(
       { error: "Could not fetch this icon's SVG." },
-      { status: 502 },
+      { status: 502, headers: CORS_HEADERS },
     );
   }
 }

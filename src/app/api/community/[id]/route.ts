@@ -12,27 +12,51 @@ import { requireUser } from "@/lib/server/sync-api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** Public community icons are loaded by the npm package from other sites. */
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Max-Age": "86400",
+};
+
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 const notFound = () =>
   NextResponse.json({ error: "Icon not found.", code: "NOT_FOUND" }, { status: 404 });
+
+const publicNotFound = () =>
+  NextResponse.json(
+    { error: "Icon not found.", code: "NOT_FOUND" },
+    { status: 404, headers: CORS_HEADERS },
+  );
 
 /** GET /api/community/[id] — public detail (owner also sees hidden). */
 export async function GET(req: NextRequest, { params }: Ctx) {
   if (!isAuthConfigured()) return notConfigured();
   const oid = parseObjectId((await params).id);
-  if (!oid) return notFound();
+  if (!oid) return publicNotFound();
   const viewer = await optionalUser(req);
   try {
     const doc = (await publishedIcons().findOne({
       _id: oid,
     })) as unknown as PublishedDoc | null;
-    if (!doc) return notFound();
-    if (doc.status !== "published" && doc.userId !== viewer?.id) return notFound();
-    return NextResponse.json({
-      icon: serializeIcon(doc, viewer?.id ?? null, { includeDesign: true }),
-    });
+    if (!doc) return publicNotFound();
+    if (doc.status !== "published" && doc.userId !== viewer?.id) return publicNotFound();
+    return NextResponse.json(
+      {
+        icon: serializeIcon(doc, viewer?.id ?? null, { includeDesign: true }),
+      },
+      { headers: CORS_HEADERS },
+    );
   } catch (err) {
     console.error("[api/community/[id]] GET failed:", err);
-    return NextResponse.json({ error: "Could not load this icon." }, { status: 503 });
+    return NextResponse.json(
+      { error: "Could not load this icon." },
+      { status: 503, headers: CORS_HEADERS },
+    );
   }
 }
 
