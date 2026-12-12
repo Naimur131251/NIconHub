@@ -23,6 +23,9 @@ export const metadata: Metadata = {
     "icon creator",
     "React icons",
   ],
+  verification: {
+    google: "Ij9_0kLJY0DDxmghSdg3_Ov75dEmTCObvWMFpfo4mIc",
+  },
   authors: [{ name: "MD Naimur Rahman" }],
   creator: "MD Naimur Rahman",
   alternates: { canonical: "/" },
