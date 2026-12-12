@@ -1,218 +1,218 @@
+<div align="center">
+
+<img src="src/app/icon.svg" width="96" height="96" alt="NIconHub Logo" />
+
 # NIconHub
 
 **Every icon. One hub.**
 
-NIconHub is an icon search-engine website: search an icon name and see
-matching and related icons from all major open icon libraries in one place —
-each with its category, license condition, and an info button that links to
-the original source.
+An all-in-one open-source icon search engine, SVG creator, and community gallery. Search ~592,000 icons across 289+ libraries, customize colors and sizes on the fly, design your own icons from scratch, and export production-ready code.
 
-Built by **MD Naimur Rahman** (N = Naimur + Icon + Hub).
+[![Live Demo](https://img.shields.io/badge/Live_Demo-niconhub.vercel.app-8b5cf6?style=for-the-badge)](https://niconhub.vercel.app)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-61dafb?style=for-the-badge&logo=react)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?style=for-the-badge&logo=tailwindcss)](https://tailwindcss.com)
 
-## Run locally
+[Live Website](https://niconhub.vercel.app) • [Features](#-key-features) • [Quick Start](#-quick-start) • [Tech Stack](#-tech-stack--architecture) • [Deployment](#-deployment)
 
-```bash
-npm install
-npm run dev
+</div>
+
+---
+
+## 🌟 What is NIconHub?
+
+Finding the right icon usually means jumping between dozens of websites, checking different licenses, and manually editing SVG code. **NIconHub** brings every major icon library into a single, fast, developer-friendly workspace.
+
+Whether you are a **developer** needing clean React/JSX components or a **designer** looking for transparent 512px PNGs, NIconHub lets you search, customize, create, and export in seconds — with zero setup required for guests.
+
+---
+
+## ✨ Key Features
+
+### 🔍 Unified Icon Search Engine
+* **Massive Catalog:** Search **~592,000 icons** across **289 open-source libraries** (Lucide, Material Design, Tabler, Heroicons, Phosphor, Font Awesome, Remix Icon, Carbon, and more).
+* **Smart Filtering:** Filter results by specific icon library or visual style (`Outline`, `Filled`, `Duotone`, `Regular`).
+* **License Transparency:** Every icon clearly displays its license (`Free`, `Attribution Required`, etc.), author details, and a direct **Info / Source** link to the original repository.
+* **Shareable Pages:** Dedicated SEO-friendly pages (`/icon/[library]/[name]`) with live previews and related icon suggestions.
+
+### 🎨 Live Customization & Instant Export
+* **On-the-Fly Styling:** Adjust icon colors (presets or custom hex) and preview sizes before exporting.
+* **Developer-Ready Output:** One-click **Copy SVG** or **Copy JSX / React Component**.
+* **Design-Ready Downloads:** Download crisp **SVG** files or transparent **512px PNG** images directly from your browser.
+
+### 🛠️ Built-in Icon Creator (`/create`)
+* **100×100 SVG Artboard:** Design custom icons using geometric shapes (circles, stars, hearts, hexagons, arrows), custom typography, and a freehand **Pen tool** (mouse & touch supported).
+* **Full Layer Control:** Drag, resize, rotate, adjust opacity/stroke, manage layers, and use `Undo / Redo` history.
+* **Readability Previews:** Test how your custom icon looks at small UI sizes (`16px`, `24px`, `32px`, `48px`) on transparent or colored backgrounds.
+* **Starter Templates & Remix:** Kickstart designs with built-in templates or hit **🎲 Remix** for instant inspiration.
+
+### ♥ My Collection & Batch Exports (`/collection`)
+* **Bookmark Favorites:** Save icons while browsing and keep them organized alongside your custom creator designs.
+* **Bulk Export:** Export your entire collection at once as a **ZIP archive**, a single **SVG Sprite** (`<symbol>`), or a **JSON Manifest**.
+
+### 👤 Accounts & Cloud Sync
+* **Guest-First Experience:** Everything works out of the box using browser `localStorage` — no sign-up required.
+* **Cross-Device Sync:** Create a free account (powered by **Better Auth** & **MongoDB**) to automatically merge and sync your local favorites and designs across devices.
+
+### 🌍 Community Gallery (`/community`)
+* **Publish Your Work:** Share your custom-made icons with the world under **CC0** (Public Domain) or **CC BY 4.0** (Attribution) licenses.
+* **Discover & Engage:** Search, sort (`Newest`, `Most Liked`, `Most Downloaded`), like, and download community-contributed icons.
+
+---
+
+## 💻 How to Use Exported Icons
+
+<details>
+<summary><b>1. React / Next.js (Copy JSX)</b></summary>
+
+Click any icon, select **Copy JSX**, and paste it directly into your codebase:
+
+```tsx
+export function HomeIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" width={24} height={24} {...props}>
+      <path d="..." fill="currentColor" />
+    </svg>
+  );
+}
+
+// Usage with Tailwind CSS:
+// <HomeIcon className="w-6 h-6 text-violet-500" />
 ```
 
-Then open http://localhost:3000
+</details>
 
-Production build:
+<details>
+<summary><b>2. Plain HTML / CSS (Copy or Download SVG)</b></summary>
 
-```bash
-npm run build
-npm run start
+Paste the inline SVG directly or reference the downloaded file:
+
+```html
+<img src="/icons/home.svg" alt="Home" width="24" height="24" />
 ```
 
-No environment variables, database, or API keys are needed to run the site
-as a guest. Icon data comes from the public
-[Iconify API](https://iconify.design/docs/api/) through this app's own API
-routes (`/api/search`, `/api/collections`, `/api/collection`, `/api/svg`),
-with caching. Accounts + cloud sync (Phase 4) need a MongoDB database —
-see the Phase 4 setup below; without it the site runs guest-only.
+</details>
 
-## Stack
+<details>
+<summary><b>3. Figma, Canva & Presentations (Download PNG)</b></summary>
 
-- Next.js (App Router, `src/` directory) + TypeScript
-- Tailwind CSS v4
-- Iconify public API as the icon data source
+Download any icon as a high-resolution **512×512px transparent PNG** ready to drag and drop into any design tool or slide deck.
 
-## MVP scope (this version)
+</details>
 
-- **Search** — search-as-you-type with debounce, popular search chips, and a
-  curated popular-icons home view so the page is never empty.
-- **Filters** — by library/source and by style (outline / filled / duotone /
-  regular, detected from icon names).
-- **Icon detail** — large preview, library, category, author, license badge
-  (Free / Attribution required / license title), license link, and an
-  **Info / Source** button to the original icon page.
-- **Customize & export** — color picker (presets + custom) and size slider;
-  Copy SVG, Copy JSX/React component, Download SVG, Download PNG (512px,
-  rendered in the browser).
-- **Libraries page** — every icon library with author, category, icon count,
-  license, and sample icons; click one to browse/search inside it.
-- Dark developer-tool design, responsive, loading skeletons, empty and error
-  states.
+---
 
-Icons belong to their original authors/libraries. NIconHub shows each
-library's license condition and links to the source; always follow the
-license shown before using an icon.
+## 🧱 Tech Stack & Architecture
 
-## Phase 2 — Icon Creator (`/create`)
+| Category | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Framework** | Next.js 16 (App Router) & React 19 | Server-rendered pages, API routes, and interactive UI |
+| **Language** | TypeScript | End-to-end type safety |
+| **Styling** | Tailwind CSS 4 | Responsive dark developer-tool aesthetic |
+| **Authentication** | Better Auth | Secure email & password sessions |
+| **Database** | MongoDB | Cloud sync for user favorites, designs, and community gallery |
+| **Icon Engine** | Iconify API + jsDelivr CDN | Resilient SVG proxying with caching, retries, and CDN fallback |
+| **Packaging** | JSZip | Client-side ZIP bundle generation for collections |
 
-Everyone can create and customize their own unique icon:
+> **Built-in Reliability:** Icon previews are served through NIconHub's `/api/svg` proxy featuring in-memory caching, request queuing, and an automatic jsDelivr (`@iconify-json/*`) fallback — ensuring icons load smoothly even on restricted networks.
 
-- **Canvas** — 100×100 SVG artboard with toggleable grid, transparent
-  (checkerboard) or colored background, and 16/24/32/48px small-size
-  readability previews.
-- **Elements** — circle, ellipse, rectangle, rounded rectangle, triangle,
-  line, star, heart, hexagon, diamond, arrow, text/letter, plus a freehand
-  **pen** (mouse or touch) for drawing your own shapes.
-- **Editing** — click to select, drag to move; width/height, rotation,
-  opacity, position, fill and stroke colors (presets + custom), stroke
-  width, corner radius, font size/weight for text; duplicate, delete,
-  bring forward / send backward, and a layers panel (select / hide / delete).
-- **Templates** — app icon + letter, heart badge, star badge, ring + arrow,
-  sun; plus a 🎲 Remix button for a random starter.
-- **History** — undo/redo (buttons and Ctrl+Z / Ctrl+Shift+Z), clear canvas
-  with confirmation.
-- **Export** — Download SVG, Download PNG (512px, transparency preserved),
-  Copy SVG code, Copy JSX/React component; the icon name sets the filename
-  and component name.
-- **Save locally** — named designs saved in the browser's localStorage
-  (save / load / delete); no account or database yet.
+---
 
+## 🚀 Quick Start
 
-## Phase 3 — My Collection, exports, load more, shareable icon pages
+### Prerequisites
+* **Node.js 20+** and **npm**
+* *(Optional)* A free **MongoDB Atlas** cluster — only required if you want user accounts, cloud sync, and the community gallery. Without it, the app runs seamlessly in **guest-only mode**.
 
-Still no account/database — everything is stored in the browser:
+### Local Installation
 
-- **Favorites** — heart toggle on every icon card and in the detail modal;
-  saved to localStorage with a live count badge in the header.
-- **My Collection (`/collection`)** — saved icons with library/license,
-  filter by text or library, remove one or clear all, click for the same
-  detail modal. Below it, **My created icons**: designs saved in the creator,
-  with thumbnail, open-in-creator, SVG/PNG download, and delete.
-- **Collection export** — download the whole collection as an **SVG sprite**
-  (`<symbol>` per icon + usage comment), a **ZIP** of individual SVGs
-  (jszip), or a **JSON manifest** (name, library, category, author, license,
-  source URL). Progress is shown; icons that fail to fetch are reported.
-- **Load more** — search reveals results in pages and goes beyond Iconify's
-  128-result search cap by searching library batches and merging new icons;
-  library browsing pages through the full library (240 at a time).
-- **Shareable icon page (`/icon/[prefix]/[name]`)** — server-rendered page
-  per icon with large preview, license badge, info/source button,
-  customize + copy/download, related icons, and proper title/description/
-  OpenGraph metadata. The modal has **Share link** (Web Share API or copy)
-  and **Open page**. Unknown icons get a friendly 404.
-
-## Phase 4 — Accounts & cloud sync
-
-Email + password accounts (Better Auth) with MongoDB storage. Guests keep
-the full experience; signing in syncs **favorites** and **creator designs**
-across devices:
-
-- **Pages** — `/login`, `/register` (name/email/password, validation, error
-  states, redirect back via `?next=`). Header shows Login/Register for
-  guests, your name + Logout when signed in.
-- **Merge on login** — browser-saved favorites/designs are merged with the
-  account's (union; newer copy wins per item), so nothing is lost. After
-  that, changes debounce-save to the server; localStorage remains the
-  offline cache. My Collection shows the sync status.
-- **Sync API** — `GET/PUT /api/me/favorites`, `GET/PUT /api/me/designs`
-  (session required; user id comes from the session only). Payloads are
-  validated and capped (1,000 favorites, 200 designs, 200 elements/design,
-  2 MB body).
-- **Graceful degradation** — without the env vars below, the site builds
-  and runs guest-only; auth pages explain accounts are not configured and
-  the API returns 503 instead of crashing.
-
-### Setup (Coder — do this once)
-
-1. **MongoDB Atlas**: create a free cluster at
-   [mongodb.com/atlas](https://www.mongodb.com/atlas), add a database user,
-   allow your IP (Network Access), and copy the connection string.
-   The database name comes from the URI path — use `niconhub_db`:
-   `mongodb+srv://<user>:<password>@<cluster>.mongodb.net/niconhub_db?retryWrites=true&w=majority`
-   (If the URI has no path, the app defaults to `niconhub_db`.)
-2. **Generate a secret**:
-   `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
-3. **Create `.env.local`** in the project root (copy `.env.example`):
-
+1. **Clone the repository:**
    ```bash
-   MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/niconhub_db?retryWrites=true&w=majority
-   BETTER_AUTH_SECRET=<the generated secret>
-   BETTER_AUTH_URL=http://localhost:3000
+   git clone https://github.com/Naimur131251/niconhub.git
+   cd niconhub
    ```
 
-   In production set `BETTER_AUTH_URL` to your real domain, and set the
-   same three variables in your host's environment settings.
-4. Restart `npm run dev`, open `/register`, create your account — your
-   browser collection merges into it automatically. Collections created in
-   MongoDB: Better Auth's `user`/`session`/`account`/`verification`, plus
-   `user_favorites` and `user_designs`.
+2. **Install dependencies:**
+   ```bash
+   npm install
+   ```
 
-## Phase 5 — Publish your own icons (Community gallery)
+3. **Configure environment variables *(Optional for Guest Mode)*:**
+   Copy `.env.example` to `.env.local` and add your credentials:
+   ```env
+   # MongoDB connection string (database name: niconhub_db)
+   MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/niconhub_db?retryWrites=true&w=majority
 
-Logged-in users can publish icons they created to a public gallery
-(needs the Phase 4 accounts/database setup above; without it the gallery
-shows a "not configured yet" empty state and the API returns 503):
+   # Generate secret via: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+   BETTER_AUTH_SECRET=<your-generated-secret>
 
-- **Publish flow** — 🌍 Publish button in the Creator and on each design in
-  My Collection: title, category, tags, description, and license choice —
-  **CC0** (free, no credit needed) or **CC BY 4.0** (free with author
-  credit). Guests are sent to login first (`?next=` brings them back).
-- **Gallery** — `/community`: search, category filter, sort (newest / most
-  liked / most downloaded), load-more pagination. Cards show preview,
-  title, author, category, license badge, likes and downloads.
-- **Detail page** — `/community/[id]`: large preview, author, license and
-  what it means (with copyable credit line for CC BY), tags, Download
-  SVG/PNG, Copy SVG/JSX, like button, report button, related icons from
-  the same category.
-- **My published icons** — section in My Collection (signed-in only):
-  view, likes/downloads, hidden status, unpublish/delete.
-- **API** — `POST/GET /api/community` (`?mine=1` for your own),
-  `GET/DELETE /api/community/[id]`, `POST .../like` (toggle),
-  `POST .../report`, `POST .../download` (counter). Storage:
-  `published_icons` collection. Max 100 published icons per user.
-- **Safety** — the stored SVG is always generated on the server from
-  validated design elements (shape whitelist, hex-only colors, clamped
-  numbers, capped text); client-supplied raw SVG is never accepted or
-  rendered. Text fields are stripped of HTML and length-capped. Ownership
-  always comes from the session. Reports are one-per-user; at **5 reports**
-  an icon is auto-hidden pending review (the owner can still see/delete
-  it) until admin moderation exists.
+   # Application URLs
+   BETTER_AUTH_URL=http://localhost:3000
+   NEXT_PUBLIC_SITE_URL=http://localhost:3000
+   ```
 
-## Phase 6 — Launch-ready polish
+4. **Start the development server:**
+   ```bash
+   npm run dev
+   ```
+   Visit **[http://localhost:3000](http://localhost:3000)** in your browser.
 
-No new accounts/keys needed:
+---
 
-- **SEO** — `sitemap.xml` (bounded: main public pages only, not 592k icon
-  URLs), `robots.txt` (API/login/collection disallowed), `metadataBase`
-  from `NEXT_PUBLIC_SITE_URL`, OpenGraph/Twitter metadata, canonicals, and
-  JSON-LD `WebSite` + `SearchAction` on the home page.
-- **Pages** — `/about`, `/licenses`, `/privacy`, `/terms` with plain,
-  honest text matching actual behavior (localStorage guests, MongoDB
-  account data, community license grant, report/takedown). Footer links
-  updated; header About now goes to `/about`.
-- **UX/a11y** — global error boundary with retry, loading skeletons,
-  skip-to-content link, nav aria labels, visible keyboard focus,
-  `prefers-reduced-motion` respected.
-- **Headers** — `X-Content-Type-Options`, `Referrer-Policy`,
-  `X-Frame-Options`, `Permissions-Policy`, report-only CSP (allows
-  Iconify/jsDelivr images), `poweredByHeader` off.
-- **Deploy guide** — see [DEPLOY.md](./DEPLOY.md) for Vercel + Atlas +
-  domain steps and a post-deploy checklist.
+## 📁 Project Structure
 
-## Next phases
+```text
+src/
+├── app/
+│   ├── page.tsx               # Home — unified icon search & explorer
+│   ├── collections/           # Browse all 289+ icon libraries
+│   ├── icon/[prefix]/[name]/  # Shareable individual icon detail pages
+│   ├── create/                # Interactive SVG Icon Creator studio
+│   ├── collection/            # Saved favorites, custom designs & bulk export
+│   ├── community/             # Community-published icon gallery
+│   ├── login/ · register/     # Authentication pages
+│   ├── about/ · licenses/ · privacy/ · terms/
+│   └── api/                   # Search, SVG proxy, auth, sync & community endpoints
+├── components/                # Modular UI, Creator canvas & Community components
+└── lib/                       # Iconify helpers, export engines, DB & auth setup
+```
 
-1. **Premium icon previews** — show paid/conditional icons (e.g. from
-   commercial libraries) as preview + metadata only, with the info button
-   linking to the original site where they can be licensed. No direct
-   downloads for paid icons.
-2. **Email verification & password reset** (needs an email service), and
-   **admin moderation** for reported community icons (review queue,
-   un-hide/remove).
-3. More export formats (Vue component, icon font) and Bangla/English UI
-   toggle.
+---
+
+## ☁️ Deployment
+
+NIconHub is optimized for **Vercel** (works smoothly on the free tier) and is live at **[niconhub.vercel.app](https://niconhub.vercel.app)**. Check out [`DEPLOY.md`](./DEPLOY.md) for a complete walkthrough.
+
+1. Push your repository to GitHub.
+2. Import the project into [Vercel](https://vercel.com).
+3. Add your `MONGODB_URI`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `NEXT_PUBLIC_SITE_URL` in Vercel's Environment Variables settings.
+4. Click **Deploy**.
+
+---
+
+## ⚖️ Licenses & Attribution
+
+* **Third-Party Libraries:** All indexed icons belong to their respective creators and open-source libraries. Always verify the license badge displayed on each icon card before commercial use.
+* **Premium Icons:** Paid icons from other sites are never redistributed here — at most they are previewed with metadata and a link to the original source.
+* **Community Icons:** User-submitted icons are published under **CC0** or **CC BY 4.0** licenses. Built-in reporting automatically hides flagged submissions after 5 reports.
+
+---
+
+## 🗺️ Roadmap
+
+- [ ] **Premium Icon Previews** — Metadata and source links for commercial icon packs.
+- [ ] **Auth Enhancements** — Email verification and password reset flows.
+- [ ] **Admin Moderation** — Dedicated review queue for reported community submissions.
+- [ ] **More Export Formats** — Vue components and downloadable icon fonts (`.woff2` / `.ttf`).
+- [ ] **Figma Plugin** — Search and insert NIconHub icons directly inside Figma.
+
+---
+
+<div align="center">
+
+**NIconHub** — *Every icon. One hub.*
+
+Designed & built by **MD Naimur Rahman**
+
+</div>
