@@ -13,6 +13,8 @@ An all-in-one open-source icon search engine, SVG creator, and community gallery
 [![React](https://img.shields.io/badge/React-19-61dafb?style=for-the-badge&logo=react)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38bdf8?style=for-the-badge&logo=tailwindcss)](https://tailwindcss.com)
+[![npm](https://img.shields.io/npm/v/niconhub?style=for-the-badge&color=22c55e&label=npm%20niconhub)](https://www.npmjs.com/package/niconhub)
+[![VS Code Extension](https://img.shields.io/visual-studio-marketplace/v/naimur-rahman.niconhub-intellisense?style=for-the-badge&color=8b5cf6&label=VS%20Code%20Extension)](https://marketplace.visualstudio.com/items?itemName=naimur-rahman.niconhub-intellisense)
 
 [Live Website](https://niconhub.vercel.app) • [Features](#-key-features) • [Quick Start](#-quick-start) • [Tech Stack](#-tech-stack--architecture) • [Deployment](#-deployment)
 
@@ -188,6 +190,40 @@ NIconHub is optimized for **Vercel** (works smoothly on the free tier) and is li
 2. Import the project into [Vercel](https://vercel.com).
 3. Add your `MONGODB_URI`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `NEXT_PUBLIC_SITE_URL` in Vercel's Environment Variables settings.
 4. Click **Deploy**.
+
+---
+
+## 🧩 Use NIconHub in Your Project
+
+NIconHub is not just a website — it comes with tools for your whole workflow:
+
+### 📦 npm Package — `niconhub`
+
+Use any of the ~592,000 icons in React with a single component:
+
+```bash
+npm install niconhub
+```
+
+```tsx
+import { NIcon } from "niconhub";
+
+<NIcon name="lucide:home" size={24} />
+<NIcon name="mdi:heart" size={32} color="#e11d48" />
+```
+
+👉 [npmjs.com/package/niconhub](https://www.npmjs.com/package/niconhub)
+
+### 🧩 VS Code Extension — NIconHub IntelliSense
+
+Search and insert icons without leaving VS Code — live suggestions with previews as you type, auto-import, favorites, and a visual sidebar browser.
+
+```tsx
+<NIcon name="ho" />   {/* suggestions appear: lucide:home, mdi:home, tabler:home... */}
+nicon:heart           {/* shortcut mode anywhere in JSX */}
+```
+
+👉 [Install from the VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=naimur-rahman.niconhub-intellisense) · [GitHub](https://github.com/Naimur131251/NIconHub-IntelliSense)
 
 ---
 
