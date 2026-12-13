@@ -1,9 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 import {
-  Design, IconElement, ShapeType, TEMPLATES, designToJsx, designToSvg,
-  elementInnerSvg, makeElement, toComponentName, toFileName, uid,
+  Design,
+  IconElement,
+  ShapeType,
+  TEMPLATES,
+  designToSvg,
+  elementInnerSvg,
+  makeElement,
+  toComponentName,
+  toFileName,
+  uid,
 } from "./model";
 import { readDesigns, writeDesigns, type SavedDesign } from "@/lib/designs";
 import PublishDialog from "@/components/community/PublishDialog";
@@ -23,535 +33,4073 @@ const SHAPES: { type: ShapeType; label: string; glyph: string }[] = [
   { type: "text", label: "Text / letter", glyph: "T" },
 ];
 
-const PRESETS = ["#ffffff", "#0a1931", "#e11d48", "#d946ef", "#7c3aed", "#2563eb",
-  "#22d3ee", "#10b981", "#facc15", "#f59e0b", "#f97316", "#64748b", "#000000"];
+const PRESETS = [
+  "#ffffff",
+  "#0a1931",
+  "#e11d48",
+  "#d946ef",
+  "#7c3aed",
+  "#2563eb",
+  "#22d3ee",
+  "#10b981",
+  "#facc15",
+  "#f59e0b",
+  "#f97316",
+  "#64748b",
+  "#000000",
+];
 
-const clone = (d: Design): Design => JSON.parse(JSON.stringify(d)) as Design;
+interface Board {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fill: string;
+  hidden?: boolean;
+  opacity?: number;
+}
+interface CanvasElement extends IconElement {
+  boardId?: string | null;
+  fontFamily?: string;
+  blur?: number;
+  shadow?: boolean;
+  shadowX?: number;
+  shadowY?: number;
+  shadowBlur?: number;
+  shadowColor?: string;
+  shadowOpacity?: number;
+  constraintH?: "left" | "center" | "right";
+  constraintV?: "top" | "middle" | "bottom";
+}
+/** Canvas-coordinate design: element/board x/y/w/h are Penpot-like canvas px. */
+interface LocalDesign extends Omit<Design, "elements"> {
+  elements: CanvasElement[];
+  boards?: Board[];
+  /** Legacy single-board saves (pre multi-board). Migrated by toLocal(). */
+  board?: Board | null;
+  canvasV2?: boolean;
+}
+const clone = <T,>(d: T): T => JSON.parse(JSON.stringify(d)) as T;
+const CANVAS_BG = "#B9C0C6";
+const FONT_FAMILIES = [
+  "Source Sans Pro",
+  "Arial",
+  "Helvetica",
+  "Georgia",
+  "Verdana",
+  "Courier New",
+  "Impact",
+];
+
+const insideBoard = (b: Board, x: number, y: number) =>
+  Math.abs(x - b.x) <= b.w / 2 && Math.abs(y - b.y) <= b.h / 2;
+const boardAt = (boards: Board[], x: number, y: number) =>
+  [...boards].reverse().find((b) => !b.hidden && insideBoard(b, x, y)) ?? null;
+
+/** Old 100x100 design -> canvas px with a 420x420 board. */
+function fromLegacy(d: Design): LocalDesign {
+  const k = 4.2;
+  const board: Board = {
+    id: uid(),
+    name: "Board",
+    x: 210,
+    y: 210,
+    w: 420,
+    h: 420,
+    fill: d.background,
+  };
+  return {
+    background: CANVAS_BG,
+    canvasV2: true,
+    boards: [board],
+    elements: d.elements.map((e0) => {
+      const e = e0 as CanvasElement;
+      return {
+        ...e,
+        boardId: board.id,
+        x: e.x * k,
+        y: e.y * k,
+        w: e.w * k,
+        h: e.h * k,
+        radius: e.radius * k,
+        strokeWidth: e.strokeWidth * k,
+        fontSize: e.fontSize ? e.fontSize * k : e.fontSize,
+        blur: e.blur ? e.blur * k : e.blur,
+        shadowX: e.shadowX ? e.shadowX * k : e.shadowX,
+        shadowY: e.shadowY ? e.shadowY * k : e.shadowY,
+        shadowBlur: e.shadowBlur ? e.shadowBlur * k : e.shadowBlur,
+        points: e.points?.map((pt) => ({ x: pt.x * k, y: pt.y * k })),
+      };
+    }),
+  };
+}
+function toLocal(d: Design): LocalDesign {
+  const ld = d as LocalDesign;
+  if (!ld.canvasV2) return fromLegacy(d);
+  const boards = clone(ld.boards ?? (ld.board ? [ld.board] : []));
+  return {
+    ...clone(ld),
+    boards,
+    board: undefined,
+    elements: ld.elements.map((e) => ({
+      ...clone(e),
+      boardId: e.boardId ?? boardAt(boards, e.x, e.y)?.id ?? null,
+    })),
+  };
+}
+/**
+ * Canvas design -> normalized 100x100 icon design for export/publish/preview.
+ * Export rule: selected board if one is selected, else the only board if
+ * exactly one exists, else the bounding box of all visible elements.
+ */
+function normalize(d: LocalDesign, selectedBoardId?: string | null): Design {
+  const boards = (d.boards ?? []).filter((b) => !b.hidden);
+  const target =
+    boards.find((b) => b.id === selectedBoardId) ??
+    (boards.length === 1 ? boards[0] : null);
+  const els = d.elements.filter((e) => !e.hidden);
+  if (target) {
+    const b = target,
+      sx = 100 / b.w,
+      sy = 100 / b.h;
+    return {
+      background: b.fill,
+      elements: els
+        .filter((e) => e.boardId === b.id)
+        .map((e) => ({
+          ...e,
+          x: (e.x - (b.x - b.w / 2)) * sx,
+          y: (e.y - (b.y - b.h / 2)) * sy,
+          w: e.w * sx,
+          h: e.h * sy,
+          radius: e.radius * sx,
+          strokeWidth: e.strokeWidth * sx,
+          fontSize: e.fontSize ? e.fontSize * sy : e.fontSize,
+          blur: e.blur ? e.blur * sx : e.blur,
+          shadowX: e.shadowX ? e.shadowX * sx : e.shadowX,
+          shadowY: e.shadowY ? e.shadowY * sy : e.shadowY,
+          shadowBlur: e.shadowBlur ? e.shadowBlur * sx : e.shadowBlur,
+          points: e.points?.map((pt) => ({ x: pt.x * sx, y: pt.y * sy })),
+        })),
+    };
+  }
+  if (!els.length) return { elements: [], background: "transparent" };
+  const minX = Math.min(...els.map((e) => e.x - e.w / 2));
+  const maxX = Math.max(...els.map((e) => e.x + e.w / 2));
+  const minY = Math.min(...els.map((e) => e.y - e.h / 2));
+  const maxY = Math.max(...els.map((e) => e.y + e.h / 2));
+  const k = 100 / Math.max(maxX - minX, maxY - minY, 1);
+  const cx = (minX + maxX) / 2,
+    cy = (minY + maxY) / 2;
+  return {
+    background: "transparent",
+    elements: els.map((e) => ({
+      ...e,
+      x: 50 + (e.x - cx) * k,
+      y: 50 + (e.y - cy) * k,
+      w: e.w * k,
+      h: e.h * k,
+      radius: e.radius * k,
+      strokeWidth: e.strokeWidth * k,
+      fontSize: e.fontSize ? e.fontSize * k : e.fontSize,
+      blur: e.blur ? e.blur * k : e.blur,
+      shadowX: e.shadowX ? e.shadowX * k : e.shadowX,
+      shadowY: e.shadowY ? e.shadowY * k : e.shadowY,
+      shadowBlur: e.shadowBlur ? e.shadowBlur * k : e.shadowBlur,
+      points: e.points?.map((pt) => ({ x: pt.x * k, y: pt.y * k })),
+    })),
+  };
+}
+
+/** Element markup honoring local-only props (font family, blur) that model.ts doesn't know. */
+function canvasElementInnerSvg(el: CanvasElement): string {
+  let html = elementInnerSvg(el);
+  if (el.type === "text" && el.fontFamily) {
+    html = html.replace("Arial, Helvetica, sans-serif", el.fontFamily);
+  }
+  return html;
+}
+/** CSS filter for an element: blur + Penpot-style drop shadow. */
+function elementFilter(el: CanvasElement): string | undefined {
+  const parts: string[] = [];
+  if (el.blur) parts.push(`blur(${el.blur}px)`);
+  if (el.shadow) {
+    const hex = (el.shadowColor ?? "#000000").replace("#", "");
+    const n = parseInt(hex.length === 6 ? hex : "000000", 16);
+    const a = (el.shadowOpacity ?? 35) / 100;
+    parts.push(
+      `drop-shadow(${el.shadowX ?? 0}px ${el.shadowY ?? 4}px ${el.shadowBlur ?? 12}px rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a}))`,
+    );
+  }
+  return parts.length ? parts.join(" ") : undefined;
+}
+function normalizedToSvg(design: Design, size = 512): string {
+  let svg = designToSvg(design, size);
+  const families = design.elements
+    .filter((e) => !e.hidden && e.type === "text")
+    .map((e) => (e as CanvasElement).fontFamily ?? "Arial");
+  let i = 0;
+  svg = svg.replace(
+    /Arial, Helvetica, sans-serif/g,
+    () => families[i++] ?? "Arial",
+  );
+  const filters = design.elements
+    .filter((e) => !e.hidden)
+    .map((e) => elementFilter(e as CanvasElement));
+  let j = 0;
+  svg = svg.replace(/<g transform=/g, () => {
+    const f = filters[j++];
+    return f ? `<g style="filter:${f}" transform=` : "<g transform=";
+  });
+  return svg;
+}
+function normalizedToJsx(design: Design, componentName: string): string {
+  const inner = normalizedToSvg(design)
+    .replace(/^<svg[^>]*>/, "")
+    .replace(/<\/svg>$/, "")
+    .replace(/stroke-width=/g, "strokeWidth=")
+    .replace(/stroke-linejoin=/g, "strokeLinejoin=")
+    .replace(/stroke-linecap=/g, "strokeLinecap=")
+    .replace(/font-family=/g, "fontFamily=")
+    .replace(/font-size=/g, "fontSize=")
+    .replace(/font-weight=/g, "fontWeight=")
+    .replace(/text-anchor=/g, "textAnchor=")
+    .replace(/dominant-baseline=/g, "dominantBaseline=");
+  return `export default function ${componentName}({ size = 24 }: { size?: number }) {\n  return (\n    <svg width={size} height={size} viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">\n      ${inner}\n    </svg>\n  );\n}\n`;
+}
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = filename; a.click();
+  a.href = url;
+  a.download = filename;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; }
-  catch {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
     const ta = document.createElement("textarea");
-    ta.value = text; document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand("copy"); ta.remove(); return ok;
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
   }
 }
 
 export default function IconCreator() {
-  const [design, setDesign] = useState<Design>(() => clone(TEMPLATES[0].design));
+  const [design, setDesign] = useState<LocalDesign>({
+    elements: [],
+    background: CANVAS_BG,
+    boards: [],
+    canvasV2: true,
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tool, setTool] = useState<"select" | "pen">("select");
-  const [showGrid, setShowGrid] = useState(true);
+  const [tool, setTool] = useState<
+    "select" | "pen" | "board" | "shape" | "text"
+  >("select");
+  const [armedShape, setArmedShape] = useState<ShapeType>("rect");
+  const [cam, setCam] = useState({ x: 0, y: 0 });
+  const [drawPreview, setDrawPreview] = useState<{
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const [showGrid, setShowGrid] = useState(false);
   const [iconName, setIconName] = useState("my-icon");
   const [penColor, setPenColor] = useState("#ffffff");
-  const [penWidth, setPenWidth] = useState(5);
-  const [draftPath, setDraftPath] = useState<{ x: number; y: number }[] | null>(null);
+  const [penWidth, setPenWidth] = useState(6);
+  const [draftPath, setDraftPath] = useState<{ x: number; y: number }[] | null>(
+    null,
+  );
   const [saved, setSaved] = useState<SavedDesign[]>([]);
   const [notice, setNotice] = useState("");
   const [showPublish, setShowPublish] = useState(false);
-  const past = useRef<Design[]>([]);
-  const future = useRef<Design[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [shapeMenu, setShapeMenu] = useState(false);
+  const [boardMenu, setBoardMenu] = useState(false);
+  const [lastShape, setLastShape] = useState<ShapeType>("rect");
+  const [leftTab, setLeftTab] = useState<"layers" | "templates" | "saved">(
+    "layers",
+  );
+  const [rightTab, setRightTab] = useState<"design" | "preview" | "export">(
+    "design",
+  );
+  const [layerQuery, setLayerQuery] = useState("");
+  const [layerSearchOpen, setLayerSearchOpen] = useState(false);
+  const router = useRouter();
+  const [fileMenu, setFileMenu] = useState(false);
+  const [zoomMenu, setZoomMenu] = useState(false);
+  const [palette, setPalette] = useState<"color" | "text" | null>(null);
+  const [spaceDown, setSpaceDown] = useState(false);
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({
+    x: null,
+    y: null,
+  });
+  const [collapsedBoards, setCollapsedBoards] = useState<string[]>([]);
+  // Penpot collapsible sections: open/closed remembered for the session.
+  const [openSec, setOpenSec] = useState<Record<string, boolean>>({
+    pages: true,
+    page1: true,
+    templates: true,
+    colors: true,
+    typographies: true,
+    saved: true,
+    layout: true,
+    constraints: true,
+    fill: true,
+    stroke: true,
+    shadow: false,
+    blur: false,
+    export: true,
+    typography: true,
+    preview: true,
+    exportSave: true,
+  });
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [includeImages, setIncludeImages] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const past = useRef<LocalDesign[]>([]);
+  const future = useRef<LocalDesign[]>([]);
   const [, forceHist] = useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number; before: Design; moved: boolean } | null>(null);
-  const txBefore = useRef<Design | null>(null);
+  const drag = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    before: LocalDesign;
+    moved: boolean;
+    children?: { id: string; x: number; y: number }[];
+  } | null>(null);
+  const resize = useRef<{
+    id: string;
+    sx: number;
+    sy: number;
+    orig: { x: number; y: number; w: number; h: number };
+    before: LocalDesign;
+    moved: boolean;
+  } | null>(null);
+  const pan = useRef<{
+    startX: number;
+    startY: number;
+    camX: number;
+    camY: number;
+  } | null>(null);
+  const draw = useRef<{ startX: number; startY: number } | null>(null);
+  const txBefore = useRef<LocalDesign | null>(null);
 
+  const boards = design.boards ?? [];
   const selected = design.elements.find((e) => e.id === selectedId) ?? null;
+  const selectedBoard = boards.find((b) => b.id === selectedId) ?? null;
+  const selBox = selected ?? selectedBoard;
+  const editingText =
+    design.elements.find((e) => e.id === editingTextId && e.type === "text") ??
+    null;
+
+  useEffect(() => {
+    const el = canvasWrapRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const px = e.clientX - rect.left,
+        py = e.clientY - rect.top;
+      setZoom((z) => {
+        const nz = Math.min(
+          4,
+          Math.max(
+            0.1,
+            Math.round((z + (e.deltaY < 0 ? 0.1 : -0.1)) * 100) / 100,
+          ),
+        );
+        setCam((c) => ({
+          x: px - (px - c.x) * (nz / z),
+          y: py - (py - c.y) * (nz / z),
+        }));
+        return nz;
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     try {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time localStorage hydration after mount
       setSaved(readDesigns());
       // Handoff from My Collection: "Open in creator" loads that design once.
       const handoff = localStorage.getItem("niconhub-open-design-v1");
       if (handoff) {
         localStorage.removeItem("niconhub-open-design-v1");
-        const parsed = JSON.parse(handoff) as { name?: string; design?: Design };
+        const parsed = JSON.parse(handoff) as {
+          name?: string;
+          design?: Design;
+        };
         if (parsed.design && Array.isArray(parsed.design.elements)) {
-          setDesign(clone(parsed.design));
+          setDesign(toLocal(parsed.design));
+          centerContent(toLocal(parsed.design));
           if (parsed.name) setIconName(parsed.name);
           setSelectedId(null);
         }
       }
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-time localStorage hydration after mount
   }, []);
 
-  const flash = (msg: string) => { setNotice(msg); setTimeout(() => setNotice(""), 2600); };
+  const centerContent = (d: LocalDesign) => {
+    const el = canvasWrapRef.current;
+    const boxes = [...(d.boards ?? []), ...d.elements];
+    if (!el || !boxes.length) return;
+    const minX = Math.min(...boxes.map((b) => b.x - b.w / 2));
+    const maxX = Math.max(...boxes.map((b) => b.x + b.w / 2));
+    const minY = Math.min(...boxes.map((b) => b.y - b.h / 2));
+    const maxY = Math.max(...boxes.map((b) => b.y + b.h / 2));
+    setCam({
+      x: el.clientWidth / 2 - ((minX + maxX) / 2) * zoom,
+      y: el.clientHeight / 2 - ((minY + maxY) / 2) * zoom,
+    });
+  };
+  const flash = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(""), 2600);
+  };
 
   /** Apply a change and record history. */
-  const commit = useCallback((next: Design) => {
-    setDesign((cur) => { past.current.push(clone(cur)); if (past.current.length > 80) past.current.shift(); future.current = []; return next; });
+  const commit = useCallback((next: LocalDesign) => {
+    setDesign((cur) => {
+      past.current.push(clone(cur));
+      if (past.current.length > 80) past.current.shift();
+      future.current = [];
+      return next;
+    });
     forceHist((n) => n + 1);
   }, []);
 
   const undo = useCallback(() => {
-    const prev = past.current.pop(); if (!prev) return;
-    setDesign((cur) => { future.current.push(clone(cur)); return prev; });
-    setSelectedId(null); forceHist((n) => n + 1);
+    const prev = past.current.pop();
+    if (!prev) return;
+    setDesign((cur) => {
+      future.current.push(clone(cur));
+      return prev;
+    });
+    setSelectedId(null);
+    forceHist((n) => n + 1);
   }, []);
   const redo = useCallback(() => {
-    const next = future.current.pop(); if (!next) return;
-    setDesign((cur) => { past.current.push(clone(cur)); return next; });
-    setSelectedId(null); forceHist((n) => n + 1);
+    const next = future.current.pop();
+    if (!next) return;
+    setDesign((cur) => {
+      past.current.push(clone(cur));
+      return next;
+    });
+    setSelectedId(null);
+    forceHist((n) => n + 1);
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
-      else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) { e.preventDefault(); deleteElement(selectedId); }
+      if (
+        t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT"
+      )
+        return;
+      if (e.key === " ") {
+        e.preventDefault();
+        setSpaceDown(true);
+        return;
+      }
+      if (e.key === "Escape") {
+        setShapeMenu(false);
+        setBoardMenu(false);
+        setFileMenu(false);
+        setZoomMenu(false);
+        setPalette(null);
+        setEditingTextId(null);
+        setTool("select");
+        setDrawPreview(null);
+        draw.current = null;
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        e.preventDefault();
+        if (boards.some((b) => b.id === selectedId)) deleteBoard(selectedId);
+        else deleteElement(selectedId);
+      } else if (e.shiftKey && e.key.toLowerCase() === "c") setTool("pen");
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === "v") setTool("select");
+        else if (k === "p") setTool("pen");
+        else if (k === "r") armShape("rect");
+        else if (k === "o") armShape("circle");
+        else if (k === "t") {
+          setTool("text");
+        } else if (k === "l") armShape("line");
+        else if (k === "s") armShape("star");
+        else if (k === "h") armShape("heart");
+        else if (k === "g") setShowGrid((g) => !g);
+        else if (k === "b") setTool("board");
+        else if (k === "0") setZoom(1);
+        else if (k === "=" || k === "+")
+          setZoom((z) => Math.min(4, Math.round((z + 0.1) * 100) / 100));
+        else if (k === "-")
+          setZoom((z) => Math.max(0.1, Math.round((z - 0.1) * 100) / 100));
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " ") setSpaceDown(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   });
 
-  const updateEl = (id: string, patch: Partial<IconElement>, record = false) => {
-    const next = { ...design, elements: design.elements.map((e) => e.id === id ? { ...e, ...patch } : e) };
-    if (record) commit(next); else setDesign(next);
+  const updateEl = (
+    id: string,
+    patch: Partial<CanvasElement>,
+    record = false,
+  ) => {
+    const next = {
+      ...design,
+      elements: design.elements.map((e) =>
+        e.id === id ? { ...e, ...patch } : e,
+      ),
+    };
+    if (record) commit(next);
+    else setDesign(next);
   };
   // slider/color transaction: snapshot on focus/pointerdown, record on release
-  const beginTx = () => { if (!txBefore.current) txBefore.current = clone(design); };
+  const beginTx = () => {
+    if (!txBefore.current) txBefore.current = clone(design);
+  };
   const endTx = () => {
-    if (txBefore.current && JSON.stringify(txBefore.current) !== JSON.stringify(design)) {
-      past.current.push(txBefore.current); future.current = []; forceHist((n) => n + 1);
+    if (
+      txBefore.current &&
+      JSON.stringify(txBefore.current) !== JSON.stringify(design)
+    ) {
+      past.current.push(txBefore.current);
+      future.current = [];
+      forceHist((n) => n + 1);
     }
     txBefore.current = null;
   };
 
-  const addShape = (type: ShapeType) => {
-    const el = makeElement(type, type === "text" ? {} : { x: 50 + (design.elements.length % 3) * 4 - 4, y: 50 });
-    commit({ ...design, elements: [...design.elements, el] });
-    setSelectedId(el.id); setTool("select");
+  /** Penpot style: choosing a shape only arms the tool; user drags on canvas to draw it. */
+  const armShape = (type: ShapeType) => {
+    setArmedShape(type);
+    setLastShape(type);
+    setTool(type === "text" ? "text" : "shape");
+    setShapeMenu(false);
+    setBoardMenu(false);
   };
 
+  const updateBoard = (id: string, patch: Partial<Board>, record = false) => {
+    const next = {
+      ...design,
+      boards: boards.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    };
+    if (record) commit(next);
+    else setDesign(next);
+  };
+  function deleteBoard(id: string) {
+    // Board removed; its elements stay on the page (unparented) so work isn't lost.
+    commit({
+      ...design,
+      boards: boards.filter((b) => b.id !== id),
+      elements: design.elements.map((e) =>
+        e.boardId === id ? { ...e, boardId: null } : e,
+      ),
+    });
+    if (selectedId === id) setSelectedId(null);
+  }
   function deleteElement(id: string) {
     commit({ ...design, elements: design.elements.filter((e) => e.id !== id) });
     if (selectedId === id) setSelectedId(null);
   }
   const duplicate = (id: string) => {
-    const src = design.elements.find((e) => e.id === id); if (!src) return;
-    const copy = { ...JSON.parse(JSON.stringify(src)) as IconElement, id: uid(), name: `${src.name} copy`, x: Math.min(92, src.x + 6), y: Math.min(92, src.y + 6) };
+    const src = design.elements.find((e) => e.id === id);
+    if (!src) return;
+    const copy = {
+      ...clone(src),
+      id: uid(),
+      name: `${src.name} copy`,
+      x: src.x + 24,
+      y: src.y + 24,
+    };
     commit({ ...design, elements: [...design.elements, copy] });
     setSelectedId(copy.id);
   };
   const reorder = (id: string, dir: 1 | -1) => {
     const idx = design.elements.findIndex((e) => e.id === id);
-    const j = idx + dir;
-    if (idx < 0 || j < 0 || j >= design.elements.length) return;
+    if (idx < 0) return;
+    let j = idx + dir;
+    while (
+      j >= 0 &&
+      j < design.elements.length &&
+      (design.elements[j].boardId ?? null) !==
+        (design.elements[idx].boardId ?? null)
+    )
+      j += dir;
+    if (j < 0 || j >= design.elements.length) return;
     const els = [...design.elements];
     [els[idx], els[j]] = [els[j], els[idx]];
     commit({ ...design, elements: els });
   };
+  const renameLayer = (id: string, current: string) => {
+    const name = window.prompt("Layer name", current);
+    if (!name?.trim()) return;
+    if (boards.some((b) => b.id === id))
+      updateBoard(id, { name: name.trim() }, true);
+    else updateEl(id, { name: name.trim() }, true);
+  };
+  /** Penpot LAYOUT align: align selected element inside its board (or page bbox). */
+  const alignSelected = (
+    mode: "left" | "center" | "right" | "top" | "middle" | "bottom",
+  ) => {
+    if (!selected) return;
+    const parent = boards.find((b) => b.id === selected.boardId);
+    const frame =
+      parent ??
+      (design.elements.length
+        ? {
+            x:
+              (Math.min(...design.elements.map((e) => e.x - e.w / 2)) +
+                Math.max(...design.elements.map((e) => e.x + e.w / 2))) /
+              2,
+            y:
+              (Math.min(...design.elements.map((e) => e.y - e.h / 2)) +
+                Math.max(...design.elements.map((e) => e.y + e.h / 2))) /
+              2,
+            w:
+              Math.max(...design.elements.map((e) => e.x + e.w / 2)) -
+              Math.min(...design.elements.map((e) => e.x - e.w / 2)),
+            h:
+              Math.max(...design.elements.map((e) => e.y + e.h / 2)) -
+              Math.min(...design.elements.map((e) => e.y - e.h / 2)),
+          }
+        : null);
+    if (!frame) return;
+    const patch: Partial<CanvasElement> = {};
+    if (mode === "left")
+      patch.x = Math.round(frame.x - frame.w / 2 + selected.w / 2);
+    if (mode === "center") patch.x = Math.round(frame.x);
+    if (mode === "right")
+      patch.x = Math.round(frame.x + frame.w / 2 - selected.w / 2);
+    if (mode === "top")
+      patch.y = Math.round(frame.y - frame.h / 2 + selected.h / 2);
+    if (mode === "middle") patch.y = Math.round(frame.y);
+    if (mode === "bottom")
+      patch.y = Math.round(frame.y + frame.h / 2 - selected.h / 2);
+    updateEl(selected.id, patch, true);
+  };
 
-  const toArt = (e: React.PointerEvent) => {
+  /** Screen pointer -> canvas px (Penpot document coordinates). */
+  const toCanvas = (e: React.PointerEvent) => {
     const rect = svgRef.current!.getBoundingClientRect();
     return {
-      x: Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)),
-      y: Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)),
+      x: (e.clientX - rect.left - cam.x) / zoom,
+      y: (e.clientY - rect.top - cam.y) / zoom,
     };
   };
 
+  // Penpot-style snapping: board edges/center + other elements' edges/centers.
+  const snapTargets = (excludeId: string) => {
+    const xs: number[] = [],
+      ys: number[] = [];
+    for (const b of boards) {
+      if (b.id === excludeId || b.hidden) continue;
+      xs.push(b.x - b.w / 2, b.x, b.x + b.w / 2);
+      ys.push(b.y - b.h / 2, b.y, b.y + b.h / 2);
+    }
+    for (const el of design.elements) {
+      if (el.id === excludeId || el.hidden) continue;
+      xs.push(el.x - el.w / 2, el.x, el.x + el.w / 2);
+      ys.push(el.y - el.h / 2, el.y, el.y + el.h / 2);
+    }
+    return { xs, ys };
+  };
+  const SNAP = 6 / zoom; // ~6 screen px
+  const snapMove = (
+    id: string,
+    box: { w: number; h: number },
+    nx: number,
+    ny: number,
+  ) => {
+    const { xs, ys } = snapTargets(id);
+    let gx: number | null = null,
+      gy: number | null = null,
+      bestX = SNAP,
+      bestY = SNAP;
+    for (const t of xs)
+      for (const off of [-box.w / 2, 0, box.w / 2]) {
+        const d = Math.abs(nx + off - t);
+        if (d < bestX) {
+          bestX = d;
+          gx = t;
+          nx = t - off;
+        }
+      }
+    for (const t of ys)
+      for (const off of [-box.h / 2, 0, box.h / 2]) {
+        const d = Math.abs(ny + off - t);
+        if (d < bestY) {
+          bestY = d;
+          gy = t;
+          ny = t - off;
+        }
+      }
+    return { x: nx, y: ny, gx, gy };
+  };
+
+  const createFromDraw = (
+    box: { x: number; y: number; w: number; h: number },
+    raw: { dx: number; dy: number },
+  ) => {
+    const parentId = boardAt(boards, box.x, box.y)?.id ?? null;
+    if (tool === "board") {
+      const used = new Set(boards.map((b) => b.name));
+      let name = "Board";
+      for (let n = 2; used.has(name); n++) name = `Board ${n}`;
+      const b: Board = {
+        id: uid(),
+        name,
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        w: Math.max(20, Math.round(box.w)),
+        h: Math.max(20, Math.round(box.h)),
+        fill: "#ffffff",
+      };
+      commit({
+        ...design,
+        boards: [...boards, b],
+        elements: design.elements.map((e) =>
+          !e.boardId && insideBoard(b, e.x, e.y) ? { ...e, boardId: b.id } : e,
+        ),
+      });
+      setSelectedId(b.id);
+    } else if (tool === "text") {
+      const el: CanvasElement = {
+        ...makeElement("text", {
+          x: Math.round(box.x),
+          y: Math.round(box.y),
+          w: Math.max(40, Math.round(box.w)),
+          h: Math.max(40, Math.round(box.h)),
+          text: "Text",
+          fill: "#111827",
+          fontSize: Math.round(Math.max(16, Math.min(72, box.h * 0.5))),
+          fontWeight: 400,
+        }),
+        boardId: parentId,
+        fontFamily: "Source Sans Pro",
+      };
+      commit({ ...design, elements: [...design.elements, el] });
+      setSelectedId(el.id);
+      setEditingTextId(el.id);
+    } else if (tool === "shape") {
+      const type = armedShape;
+      const patch: Partial<IconElement> = {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        w: Math.max(8, Math.round(box.w)),
+        h: Math.max(8, Math.round(box.h)),
+        fill: "#b6b6b6",
+        strokeWidth: 5,
+        radius:
+          type === "roundedRect" ? Math.min(24, Math.max(6, box.w * 0.14)) : 0,
+      };
+      if (type === "line") {
+        patch.w = Math.max(8, Math.round(Math.hypot(raw.dx, raw.dy)));
+        patch.h = 8;
+        patch.rotation = Math.round(
+          (Math.atan2(raw.dy, raw.dx) * 180) / Math.PI,
+        );
+        patch.strokeWidth = 7;
+        patch.fill = "none";
+        patch.stroke = "#111827";
+      }
+      if (type === "circle") {
+        const d = Math.max(patch.w!, patch.h!);
+        patch.w = d;
+        patch.h = d;
+      }
+      const el: CanvasElement = {
+        ...makeElement(type, patch),
+        boardId: parentId,
+      };
+      commit({ ...design, elements: [...design.elements, el] });
+      setSelectedId(el.id);
+    }
+    setTool("select");
+  };
+
   const onCanvasDown = (e: React.PointerEvent) => {
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    if (tool === "pen") { setDraftPath([toArt(e)]); return; }
-    if (e.target === svgRef.current || (e.target as HTMLElement).dataset?.bg) setSelectedId(null);
+    if (spaceDown || e.button === 1) return;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = toCanvas(e);
+    if (tool === "pen") {
+      setDraftPath([p]);
+      return;
+    }
+    if (tool === "shape" || tool === "board" || tool === "text") {
+      draw.current = { startX: p.x, startY: p.y };
+      setDrawPreview({ x: p.x, y: p.y, w: 0, h: 0 });
+      setSelectedId(null);
+      return;
+    }
+    if (e.target === svgRef.current || (e.target as HTMLElement).dataset?.bg)
+      setSelectedId(null);
   };
   const onCanvasMove = (e: React.PointerEvent) => {
     if (tool === "pen" && draftPath) {
-      const p = toArt(e);
+      const p = toCanvas(e);
       const last = draftPath[draftPath.length - 1];
-      if (Math.hypot(p.x - last.x, p.y - last.y) > 0.9) setDraftPath([...draftPath, p]);
+      if (Math.hypot(p.x - last.x, p.y - last.y) > 3 / zoom)
+        setDraftPath([...draftPath, p]);
       return;
     }
-    const d = drag.current; if (!d) return;
-    const p = toArt(e);
+    if (draw.current) {
+      const p = toCanvas(e);
+      let w = Math.abs(p.x - draw.current.startX);
+      let h = Math.abs(p.y - draw.current.startY);
+      if (e.shiftKey && tool !== "text") {
+        const m = Math.max(w, h);
+        w = m;
+        h = m;
+      }
+      const cx =
+        draw.current.startX + (p.x >= draw.current.startX ? w / 2 : -w / 2);
+      const cy =
+        draw.current.startY + (p.y >= draw.current.startY ? h / 2 : -h / 2);
+      setDrawPreview({ x: cx, y: cy, w, h });
+      return;
+    }
+    const rz = resize.current;
+    if (rz) {
+      const p = toCanvas(e);
+      const o = rz.orig;
+      const { xs, ys } = snapTargets(rz.id);
+      let gx: number | null = null,
+        gy: number | null = null;
+      let px = p.x,
+        py = p.y;
+      if (rz.sx !== 0)
+        for (const t of xs)
+          if (Math.abs(px - t) < SNAP) {
+            px = t;
+            gx = t;
+          }
+      if (rz.sy !== 0)
+        for (const t of ys)
+          if (Math.abs(py - t) < SNAP) {
+            py = t;
+            gy = t;
+          }
+      setGuides({ x: gx, y: gy });
+      const anchorX = o.x - (rz.sx * o.w) / 2;
+      const anchorY = o.y - (rz.sy * o.h) / 2;
+      const w = rz.sx === 0 ? o.w : Math.max(8, Math.abs(px - anchorX));
+      const h = rz.sy === 0 ? o.h : Math.max(8, Math.abs(py - anchorY));
+      const dirX = rz.sx === 0 ? 0 : px >= anchorX ? 1 : -1;
+      const dirY = rz.sy === 0 ? 0 : py >= anchorY ? 1 : -1;
+      rz.moved = true;
+      const box = {
+        w: Math.round(w),
+        h: Math.round(h),
+        x: rz.sx === 0 ? o.x : Math.round(anchorX + (dirX * w) / 2),
+        y: rz.sy === 0 ? o.y : Math.round(anchorY + (dirY * h) / 2),
+      };
+      setDesign((cur) =>
+        (cur.boards ?? []).some((b) => b.id === rz.id)
+          ? {
+              ...cur,
+              boards: (cur.boards ?? []).map((b) =>
+                b.id === rz.id ? { ...b, ...box } : b,
+              ),
+            }
+          : {
+              ...cur,
+              elements: cur.elements.map((el) =>
+                el.id === rz.id ? { ...el, ...box } : el,
+              ),
+            },
+      );
+      return;
+    }
+    const d = drag.current;
+    if (!d) return;
+    const p = toCanvas(e);
+    const box0 =
+      boards.find((b) => b.id === d.id) ??
+      design.elements.find((el) => el.id === d.id);
+    if (!box0) return;
+    const snapped = snapMove(
+      d.id,
+      box0,
+      d.origX + (p.x - d.startX),
+      d.origY + (p.y - d.startY),
+    );
+    setGuides({ x: snapped.gx, y: snapped.gy });
     d.moved = true;
-    setDesign((cur) => ({
-      ...cur,
-      elements: cur.elements.map((el) => el.id === d.id
-        ? { ...el, x: Math.round((d.origX + (p.x - d.startX)) * 10) / 10, y: Math.round((d.origY + (p.y - d.startY)) * 10) / 10 }
-        : el),
-    }));
+    const dx = Math.round(snapped.x) - d.origX,
+      dy = Math.round(snapped.y) - d.origY;
+    setDesign((cur) => {
+      if ((cur.boards ?? []).some((b) => b.id === d.id)) {
+        return {
+          ...cur,
+          boards: (cur.boards ?? []).map((b) =>
+            b.id === d.id ? { ...b, x: d.origX + dx, y: d.origY + dy } : b,
+          ),
+          elements: cur.elements.map((el) => {
+            const c = d.children?.find((x) => x.id === el.id);
+            return c ? { ...el, x: c.x + dx, y: c.y + dy } : el;
+          }),
+        };
+      }
+      return {
+        ...cur,
+        elements: cur.elements.map((el) =>
+          el.id === d.id ? { ...el, x: d.origX + dx, y: d.origY + dy } : el,
+        ),
+      };
+    });
   };
-  const onCanvasUp = () => {
+  const onCanvasUp = (e: React.PointerEvent) => {
     if (tool === "pen" && draftPath) {
       if (draftPath.length > 1) {
         const cx = draftPath.reduce((s, p) => s + p.x, 0) / draftPath.length;
         const cy = draftPath.reduce((s, p) => s + p.y, 0) / draftPath.length;
-        const el = makeElement("path", {
-          x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10,
-          w: 60, h: 60, stroke: penColor, strokeWidth: penWidth,
-          points: draftPath.map((p) => ({ x: Math.round((p.x - cx) * 10) / 10, y: Math.round((p.y - cy) * 10) / 10 })),
-        });
+        const xs = draftPath.map((p) => p.x),
+          ys = draftPath.map((p) => p.y);
+        const el: CanvasElement = {
+          ...makeElement("path", {
+            x: Math.round(cx),
+            y: Math.round(cy),
+            w: Math.max(8, Math.round(Math.max(...xs) - Math.min(...xs))),
+            h: Math.max(8, Math.round(Math.max(...ys) - Math.min(...ys))),
+            stroke: penColor,
+            strokeWidth: penWidth,
+            points: draftPath.map((p) => ({
+              x: Math.round(p.x - cx),
+              y: Math.round(p.y - cy),
+            })),
+          }),
+          boardId: boardAt(boards, cx, cy)?.id ?? null,
+        };
         commit({ ...design, elements: [...design.elements, el] });
         setSelectedId(el.id);
       }
       setDraftPath(null);
       return;
     }
+    if (draw.current) {
+      const p = toCanvas(e);
+      const raw = {
+        dx: p.x - draw.current.startX,
+        dy: p.y - draw.current.startY,
+      };
+      const prev = drawPreview;
+      draw.current = null;
+      setDrawPreview(null);
+      if (!prev || (prev.w < 4 && prev.h < 4)) {
+        // simple click: Penpot-like default size at click point
+        const size =
+          tool === "board"
+            ? { w: 360, h: 360 }
+            : tool === "text"
+              ? { w: 120, h: 90 }
+              : { w: 120, h: armedShape === "ellipse" ? 84 : 120 };
+        createFromDraw({ x: p.x, y: p.y, ...size }, { dx: size.w, dy: 0 });
+      } else {
+        createFromDraw(prev, raw);
+      }
+      return;
+    }
+    setGuides({ x: null, y: null });
+    const rz = resize.current;
+    if (rz?.moved) {
+      past.current.push(rz.before);
+      future.current = [];
+      forceHist((n) => n + 1);
+    }
+    resize.current = null;
     const d = drag.current;
-    if (d?.moved) { past.current.push(d.before); future.current = []; forceHist((n) => n + 1); }
+    if (d?.moved) {
+      past.current.push(d.before);
+      future.current = [];
+      forceHist((n) => n + 1);
+      if (!boards.some((b) => b.id === d.id)) {
+        setDesign((cur) => ({
+          ...cur,
+          elements: cur.elements.map((el) =>
+            el.id === d.id
+              ? {
+                  ...el,
+                  boardId: boardAt(cur.boards ?? [], el.x, el.y)?.id ?? null,
+                }
+              : el,
+          ),
+        }));
+      }
+    }
     drag.current = null;
   };
 
-  const startDrag = (e: React.PointerEvent, el: IconElement) => {
-    if (tool !== "select") return;
+  const startDrag = (e: React.PointerEvent, el: CanvasElement) => {
+    if (tool !== "select" || spaceDown || el.locked) return;
     e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     setSelectedId(el.id);
-    const p = toArt(e);
-    drag.current = { id: el.id, startX: p.x, startY: p.y, origX: el.x, origY: el.y, before: clone(design), moved: false };
+    const p = toCanvas(e);
+    drag.current = {
+      id: el.id,
+      startX: p.x,
+      startY: p.y,
+      origX: el.x,
+      origY: el.y,
+      before: clone(design),
+      moved: false,
+    };
+  };
+  const startBoardDrag = (e: React.PointerEvent, b: Board) => {
+    if (tool !== "select" || spaceDown) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    setSelectedId(b.id);
+    const p = toCanvas(e);
+    drag.current = {
+      id: b.id,
+      startX: p.x,
+      startY: p.y,
+      origX: b.x,
+      origY: b.y,
+      before: clone(design),
+      moved: false,
+      children: design.elements
+        .filter((el) => el.boardId === b.id)
+        .map((el) => ({ id: el.id, x: el.x, y: el.y })),
+    };
   };
 
-  const loadTemplate = (d: Design) => { commit(clone(d)); setSelectedId(null); };
+  const startResize = (e: React.PointerEvent, sx: number, sy: number) => {
+    if (!selBox || tool !== "select") return;
+    e.stopPropagation();
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    resize.current = {
+      id: selectedId!,
+      sx,
+      sy,
+      orig: { x: selBox.x, y: selBox.y, w: selBox.w, h: selBox.h },
+      before: clone(design),
+      moved: false,
+    };
+  };
+
+  const loadTemplate = (d: Design) => {
+    const ld = fromLegacy(clone(d));
+    commit(ld);
+    setSelectedId(null);
+    centerContent(ld);
+  };
   const clearCanvas = () => {
     if (!window.confirm("Clear the whole canvas?")) return;
-    commit({ elements: [], background: design.background }); setSelectedId(null);
-  };
-  const remix = () => {
-    const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
-    const shape = pick(["star", "heart", "hexagon", "diamond", "circle", "arrow"] as ShapeType[]);
-    const bgShape = pick(["circle", "roundedRect", "hexagon"] as ShapeType[]);
     commit({
-      background: "transparent",
-      elements: [
-        makeElement(bgShape, { w: 90, h: 90, radius: 22, fill: pick(PRESETS.slice(1)) }),
-        makeElement(shape, { w: 52, h: 52, fill: pick(["#ffffff", "#facc15", "#22d3ee", "#0a1931"]) }),
-      ],
+      elements: [],
+      background: design.background,
+      boards: [],
+      canvasV2: true,
     });
     setSelectedId(null);
   };
+  const remix = () => {
+    const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
+    const shape = pick([
+      "star",
+      "heart",
+      "hexagon",
+      "diamond",
+      "circle",
+      "arrow",
+    ] as ShapeType[]);
+    const bgShape = pick(["circle", "roundedRect", "hexagon"] as ShapeType[]);
+    const boardId = uid();
+    const ld: LocalDesign = {
+      background: CANVAS_BG,
+      canvasV2: true,
+      boards: [
+        {
+          id: boardId,
+          name: "Board",
+          x: 210,
+          y: 210,
+          w: 420,
+          h: 420,
+          fill: "transparent",
+        },
+      ],
+      elements: [
+        {
+          ...makeElement(bgShape, {
+            x: 210,
+            y: 210,
+            w: 378,
+            h: 378,
+            radius: 92,
+            fill: pick(PRESETS.slice(1)),
+          }),
+          boardId,
+        },
+        {
+          ...makeElement(shape, {
+            x: 210,
+            y: 210,
+            w: 218,
+            h: 218,
+            fill: pick(["#ffffff", "#facc15", "#22d3ee", "#0a1931"]),
+          }),
+          boardId,
+        },
+      ],
+    };
+    commit(ld);
+    centerContent(ld);
+    setSelectedId(null);
+  };
 
-  const exportSvg = () => download(new Blob([designToSvg(design)], { type: "image/svg+xml" }), `${toFileName(iconName)}.svg`);
+  /** Icon design for export/preview: imported reference images excluded unless toggled on. */
+  const exportDesign = (): Design => {
+    const d = normalize(design, selectedBoard?.id);
+    return includeImages
+      ? d
+      : { ...d, elements: d.elements.filter((e) => e.type !== "image") };
+  };
+  /** Publish design: server only accepts shape elements, images always excluded. */
+  const publishDesign = (): Design => {
+    const d = normalize(design, selectedBoard?.id);
+    return { ...d, elements: d.elements.filter((e) => e.type !== "image") };
+  };
+
+  /* ── Image import (reference tracing, Penpot-style) ──────────────────
+     Toolbar image button, drag & drop onto canvas, or Ctrl+V paste.
+     Raster images are downscaled to max 1024px so localStorage saves
+     stay viable; SVG is embedded as a data-URL image (no raw injection). */
+  const readImageFile = (
+    file: File,
+  ): Promise<{ src: string; w: number; h: number } | null> =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onerror = () => resolve(null);
+      reader.onload = () => {
+        const dataUrl = String(reader.result ?? "");
+        const img = new Image();
+        img.onerror = () => resolve(null);
+        img.onload = () => {
+          const nw = img.naturalWidth || 512,
+            nh = img.naturalHeight || 512;
+          const isSvg =
+            file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
+          const maxDim = 1024;
+          if (isSvg || Math.max(nw, nh) <= maxDim) {
+            resolve({ src: dataUrl, w: nw, h: nh });
+            return;
+          }
+          const k = maxDim / Math.max(nw, nh);
+          const c = document.createElement("canvas");
+          c.width = Math.round(nw * k);
+          c.height = Math.round(nh * k);
+          c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+          const keepAlpha = /png|webp|gif/i.test(file.type);
+          resolve({
+            src: c.toDataURL(keepAlpha ? "image/png" : "image/jpeg", 0.92),
+            w: nw,
+            h: nh,
+          });
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const importImages = async (files: File[], at?: { x: number; y: number }) => {
+    const imgs = files.filter(
+      (f) =>
+        f.type.startsWith("image/") ||
+        /\.(png|jpe?g|svg|webp|gif)$/i.test(f.name),
+    );
+    if (!imgs.length) {
+      flash("Only image files (PNG, JPG, SVG, WebP, GIF) can be imported");
+      return;
+    }
+    const wrap = canvasWrapRef.current;
+    const viewCx = wrap ? (wrap.clientWidth / 2 - cam.x) / zoom : 210;
+    const viewCy = wrap ? (wrap.clientHeight / 2 - cam.y) / zoom : 210;
+    const center = at ?? { x: viewCx, y: viewCy };
+    const parent = boardAt(boards, center.x, center.y);
+    const fitW = parent ? parent.w * 0.9 : 420,
+      fitH = parent ? parent.h * 0.9 : 420;
+    const added: CanvasElement[] = [];
+    for (let i = 0; i < imgs.length; i++) {
+      const file = imgs[i];
+      if (file.size > 12 * 1024 * 1024) {
+        flash(`"${file.name}" is too large (max 12 MB)`);
+        continue;
+      }
+      const got = await readImageFile(file);
+      if (!got) {
+        flash(`Could not import "${file.name}"`);
+        continue;
+      }
+      const k = Math.min(fitW / got.w, fitH / got.h, 1);
+      const el: CanvasElement = {
+        ...makeElement("image", {
+          name: file.name.replace(/\.[^.]+$/, "") || "Image",
+          x: Math.round(center.x + i * 24),
+          y: Math.round(center.y + i * 24),
+          w: Math.max(16, Math.round(got.w * k)),
+          h: Math.max(16, Math.round(got.h * k)),
+          fill: "none",
+          stroke: "none",
+          radius: 0,
+          src: got.src,
+        }),
+        boardId: parent?.id ?? null,
+      };
+      added.push(el);
+    }
+    if (!added.length) return;
+    commit({ ...design, elements: [...design.elements, ...added] });
+    setSelectedId(added[added.length - 1].id);
+    setTool("select");
+    flash(
+      added.length === 1
+        ? "Image imported — lower its opacity and lock it to trace over it"
+        : `${added.length} images imported`,
+    );
+  };
+
+  // Paste image from clipboard (Penpot-like), unless typing in a field.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (
+        t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT"
+      )
+        return;
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (files.length) {
+        e.preventDefault();
+        void importImages(files);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
+  const exportSvg = () =>
+    download(
+      new Blob([normalizedToSvg(exportDesign())], { type: "image/svg+xml" }),
+      `${toFileName(iconName)}.svg`,
+    );
   const exportPng = () => {
     const img = new Image();
-    const url = URL.createObjectURL(new Blob([designToSvg(design)], { type: "image/svg+xml" }));
+    const url = URL.createObjectURL(
+      new Blob([normalizedToSvg(exportDesign())], { type: "image/svg+xml" }),
+    );
     img.onload = () => {
-      const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 512;
       c.getContext("2d")!.drawImage(img, 0, 0, 512, 512);
       URL.revokeObjectURL(url);
-      c.toBlob((b) => b && download(b, `${toFileName(iconName)}.png`), "image/png");
+      c.toBlob(
+        (b) => b && download(b, `${toFileName(iconName)}.png`),
+        "image/png",
+      );
     };
     img.src = url;
   };
 
-  const persist = (list: SavedDesign[]) => { setSaved(list); writeDesigns(list); };
+  const persist = (list: SavedDesign[]) => {
+    setSaved(list);
+    if (JSON.stringify(list).length > 4_500_000)
+      flash(
+        "Saved designs are getting large (imported images) — browser storage may fill up",
+      );
+    writeDesigns(list);
+  };
   const saveDesign = () => {
-    const entry: SavedDesign = { id: uid(), name: iconName.trim() || "my-icon", updatedAt: Date.now(), design: clone(design) };
-    persist([entry, ...saved]); flash("Design saved in this browser ✓");
+    const entry: SavedDesign = {
+      id: uid(),
+      name: iconName.trim() || "my-icon",
+      updatedAt: Date.now(),
+      design: clone(design),
+    };
+    persist([entry, ...saved]);
+    flash("Design saved in this browser");
   };
 
-  const previewSvg = useMemo(() => designToSvg(design, 96), [design]);
-  const checker = "bg-[repeating-conic-gradient(#1e293b_0%_25%,#0f172a_0%_50%)] bg-[length:16px_16px]";
-
-  const slider = (label: string, value: number, min: number, max: number, step: number,
-    onChange: (v: number) => void, suffix = "") => (
-    <label className="block text-xs font-medium text-slate-400">
-      <span className="mb-1 flex justify-between"><span>{label}</span><span className="text-slate-200">{Math.round(value * 100) / 100}{suffix}</span></span>
-      <input type="range" min={min} max={max} step={step} value={value}
-        onPointerDown={beginTx} onFocus={beginTx} onPointerUp={endTx} onBlur={endTx}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-fuchsia-500" />
-    </label>
+  const previewSvg = useMemo(
+    () => normalizedToSvg(exportDesign(), 96),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- exportDesign reads design/selectedBoard/includeImages
+    [design, selectedBoard?.id, includeImages],
   );
+  const checker =
+    "bg-[repeating-conic-gradient(#e4e4e7_0%_25%,#fafafa_0%_50%)] bg-[length:10px_10px]";
 
-  const colorRow = (label: string, value: string, onChange: (v: string) => void, allowNone: boolean) => (
+  // Figma-style scrub: drag horizontally on a numeric value to change it.
+  // Pointer capture + window listeners keep scrubbing across the whole page
+  // while the ↔ cursor stays visible (no pointer lock: it hides the cursor).
+  // Click without dragging still focuses the input for typing.
+  const scrub =
+    (value: number, min: number, max: number, onChange: (v: number) => void) =>
+    (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.currentTarget as HTMLElement;
+      const input =
+        (target.tagName === "INPUT" ? target : target.querySelector("input")) ??
+        target.parentElement?.querySelector("input");
+      const startVal = value;
+      let lastX = e.clientX;
+      let acc = 0; // total horizontal travel, accumulated (pointer-lock safe)
+      let moved = false;
+      let finished = false;
+      let cancelled = false;
+      e.preventDefault();
+      target.setPointerCapture?.(e.pointerId);
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove, true);
+        window.removeEventListener("pointerup", onUp, true);
+        window.removeEventListener("pointercancel", onUp, true);
+        window.removeEventListener("keydown", onKey, true);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        target.style.outline = "";
+        target.style.color = "";
+      };
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        if (!moved) {
+          // Plain click: focus the input so the user can type an exact value.
+          (input as HTMLInputElement | null)?.focus();
+          (input as HTMLInputElement | null)?.select?.();
+          return;
+        }
+        if (cancelled) {
+          onChange(startVal); // Esc: back to the starting value
+          txBefore.current = null;
+          return;
+        }
+        if (txBefore.current) {
+          past.current.push(txBefore.current);
+          future.current = [];
+          forceHist((n) => n + 1);
+          txBefore.current = null;
+        }
+      };
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape" && moved) {
+          cancelled = true;
+          finish();
+        }
+      };
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - lastX;
+        lastX = ev.clientX;
+        if (!moved && Math.abs(acc + dx) < 3) {
+          acc += dx;
+          return;
+        }
+        if (!moved) {
+          moved = true;
+          beginTx();
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          document.body.style.cursor = "ew-resize";
+          document.body.style.userSelect = "none";
+          target.style.outline = "1px solid rgba(0,217,192,0.8)";
+          target.style.color = "#00d9c0";
+        }
+        ev.preventDefault();
+        acc += dx * (ev.shiftKey ? 10 : 1); // Figma: Shift scrubs 10x faster
+        onChange(Math.min(max, Math.max(min, Math.round(startVal + acc))));
+      };
+      const onUp = () => finish();
+      window.addEventListener("pointermove", onMove, true);
+      window.addEventListener("pointerup", onUp, true);
+      window.addEventListener("pointercancel", onUp, true);
+      window.addEventListener("keydown", onKey, true);
+    };
+
+  const slider = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    onChange: (v: number) => void,
+    suffix = "",
+  ) => (
     <div className="text-xs font-medium text-slate-400">
-      <span className="mb-1.5 block">{label}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {PRESETS.map((c) => (
-          <button key={c} title={c} onClick={() => { beginTx(); onChange(c); setTimeout(endTx, 0); }}
-            className={`h-8 w-8 rounded-md border sm:h-6 sm:w-6 ${value === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
-            style={{ backgroundColor: c }} />
-        ))}
-        <input type="color" value={value === "none" || value === "transparent" ? "#ffffff" : value}
-          onFocus={beginTx} onBlur={endTx} onChange={(e) => onChange(e.target.value)}
-          className="h-8 w-10 cursor-pointer sm:h-6 sm:w-8 rounded-md border border-white/20 bg-transparent" title="Custom color" />
-        {allowNone && (
-          <button onClick={() => { beginTx(); onChange("none"); setTimeout(endTx, 0); }}
-            className={`rounded-md border px-2 py-1 text-[11px] ${value === "none" ? "border-fuchsia-400 text-fuchsia-300" : "border-white/20 text-slate-300"}`}>
-            None
-          </button>
-        )}
-      </div>
+      <span className="mb-1 flex items-center justify-between gap-2">
+        <span>{label}</span>
+        <span className="flex items-center gap-1">
+          <input
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={Math.round(value * 100) / 100}
+            aria-label={`${label} value`}
+            onFocus={beginTx}
+            onBlur={endTx}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (!Number.isNaN(v)) onChange(Math.min(max, Math.max(min, v)));
+            }}
+            className="w-16 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-right text-xs text-slate-100 outline-none focus:border-teal-300/70"
+          />
+          {suffix && <span className="text-slate-500">{suffix}</span>}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        onPointerDown={beginTx}
+        onFocus={beginTx}
+        onPointerUp={endTx}
+        onBlur={endTx}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-teal-300"
+      />
     </div>
   );
 
-  const btn = "rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40";
-  const panel = "rounded-2xl border border-white/10 bg-white/[0.03] p-4";
-  const panelTitle = "mb-3 text-xs font-bold uppercase tracking-wider text-slate-400";
+  const numField = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    step: number,
+    onChange: (v: number) => void,
+  ) => (
+    <label className="flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2">
+      <span
+        className="w-3 cursor-ew-resize touch-none text-[11px] font-bold uppercase text-slate-500 hover:text-slate-300"
+        title="Drag to adjust"
+        onPointerDown={scrub(value, min, max, onChange)}
+      >
+        {label}
+      </span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={Math.round(value * 100) / 100}
+        aria-label={label}
+        onFocus={beginTx}
+        onBlur={endTx}
+        onChange={(e) => {
+          const v = Number(e.target.value);
+          if (!Number.isNaN(v)) onChange(Math.min(max, Math.max(min, v)));
+        }}
+        className="w-full min-w-0 bg-transparent text-sm tabular-nums text-slate-100 outline-none"
+      />
+    </label>
+  );
+
+  const colorRow = (
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    allowNone: boolean,
+    percent?: number,
+    onPercent?: (v: number) => void,
+  ) => (
+    <div className="flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2">
+      <input
+        type="color"
+        value={value === "none" || value === "transparent" ? "#ffffff" : value}
+        onFocus={beginTx}
+        onBlur={endTx}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-5 w-5 shrink-0 cursor-pointer rounded border border-white/25 bg-transparent p-0"
+        title={`${label} color`}
+        aria-label={`${label} color`}
+      />
+      <input
+        aria-label={`${label} hex`}
+        value={
+          value === "none" || value === "transparent"
+            ? ""
+            : value.replace("#", "").toUpperCase()
+        }
+        placeholder={allowNone ? "NONE" : "HEX"}
+        maxLength={6}
+        onFocus={beginTx}
+        onBlur={endTx}
+        onChange={(e) => {
+          const v = e.target.value.replace(/[^0-9a-fA-F]/g, "");
+          if (v.length === 6) onChange(`#${v.toLowerCase()}`);
+        }}
+        className="w-full min-w-0 bg-transparent font-mono text-[13px] uppercase tracking-wide text-slate-100 outline-none placeholder:text-slate-500"
+      />
+      {percent !== undefined && (
+        <span
+          className="flex shrink-0 cursor-ew-resize touch-none items-center gap-1 border-l border-white/10 pl-2 text-[11px] text-slate-500"
+          title="Drag to adjust opacity"
+          onPointerDown={scrub(Math.round(percent), 0, 100, (v) =>
+            onPercent?.(v),
+          )}
+        >
+          %
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(percent)}
+            aria-label={`${label} opacity percent`}
+            onFocus={beginTx}
+            onBlur={endTx}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (!Number.isNaN(v)) onPercent?.(Math.min(100, Math.max(0, v)));
+            }}
+            className="w-10 bg-transparent text-right text-[13px] tabular-nums text-slate-100 outline-none"
+          />
+        </span>
+      )}
+      {allowNone && (
+        <button
+          onClick={() => {
+            beginTx();
+            onChange("none");
+            setTimeout(endTx, 0);
+          }}
+          title="No color"
+          aria-label={`No ${label.toLowerCase()}`}
+          className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${value === "none" ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-400 hover:text-white"}`}
+        >
+          None
+        </button>
+      )}
+    </div>
+  );
+
+  const btn =
+    "rounded-md border border-white/5 bg-[#212325] px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40";
+
+  const toolBtn = (active: boolean) =>
+    `group relative grid h-10 w-10 shrink-0 place-items-center rounded-lg transition ${
+      active
+        ? "bg-[#2d3434] text-[#00d9c0]"
+        : "text-slate-300 hover:bg-white/5 hover:text-white"
+    }`;
+  const tip =
+    "pointer-events-none absolute top-full left-1/2 z-30 mt-2 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-[11px] font-medium text-slate-200 shadow-xl group-hover:block";
+  const shapeShortcut: Partial<Record<ShapeType, string>> = {
+    rect: "R",
+    circle: "O",
+    text: "T",
+    line: "L",
+    star: "S",
+    heart: "H",
+  };
+
+  const lastShapeMeta = SHAPES.find((x) => x.type === lastShape) ?? SHAPES[2];
+  // Penpot ruler: document px, 0 at the canvas top-left corner (start of
+  // both rulers), numbers every 50, no negatives, no gap before 0.
+  const rulerNums = Array.from({ length: 161 }, (_, i) => (i - 80) * 50);
+
+  const segTab = (active: boolean) =>
+    `flex-1 rounded-md px-2 py-1.5 text-center text-[11px] font-bold uppercase tracking-wider transition ${
+      active ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-400 hover:text-white"
+    }`;
+  const toggleSec = (id: string) =>
+    setOpenSec((cur) => ({ ...cur, [id]: !(cur[id] ?? true) }));
+  const chevron = (open: boolean) => (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`shrink-0 transition-transform duration-200 ${open ? "" : "-rotate-90"}`}
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+  /** Penpot dropdown section: chevron header, animated collapse, hairline divider. */
+  const section = (
+    id: string,
+    title: string,
+    content: React.ReactNode,
+    pad = true,
+  ) => {
+    const open = openSec[id] ?? true;
+    return (
+      <section
+        className={`border-t border-white/5 ${pad ? "px-4 py-3.5" : ""}`}
+      >
+        <button
+          type="button"
+          onClick={() => toggleSec(id)}
+          aria-expanded={open}
+          className="flex w-full cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
+        >
+          {chevron(open)}
+          <span className="flex-1">{title}</span>
+          <span
+            aria-hidden="true"
+            className="text-sm font-normal normal-case text-slate-500"
+          >
+            +
+          </span>
+        </button>
+        <div
+          className="grid transition-all duration-200 ease-out"
+          style={{
+            gridTemplateRows: open ? "1fr" : "0fr",
+            opacity: open ? 1 : 0,
+          }}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="pt-3">{content}</div>
+          </div>
+        </div>
+      </section>
+    );
+  };
+  /** Penpot dropdown header for in-panel groups (left tabs, preview). */
+  const secHeader = (id: string, title: string) => (
+    <button
+      type="button"
+      onClick={() => toggleSec(id)}
+      aria-expanded={openSec[id] ?? true}
+      className="flex w-full cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
+    >
+      {chevron(openSec[id] ?? true)}
+      <span className="flex-1">{title}</span>
+      <span
+        aria-hidden="true"
+        className="text-sm font-normal normal-case text-slate-500"
+      >
+        +
+      </span>
+    </button>
+  );
+  const collapse = (id: string, content: React.ReactNode) => (
+    <div
+      className="grid transition-all duration-200 ease-out"
+      style={{
+        gridTemplateRows: (openSec[id] ?? true) ? "1fr" : "0fr",
+        opacity: (openSec[id] ?? true) ? 1 : 0,
+      }}
+    >
+      <div className="min-h-0 overflow-hidden">{content}</div>
+    </div>
+  );
+  const rulerX = (n: number) => cam.x + n * zoom;
+  const rulerY = (n: number) => cam.y + n * zoom;
+
+  const renderElement = (el: CanvasElement) => (
+    <g
+      key={el.id}
+      transform={`translate(${el.x} ${el.y}) rotate(${el.rotation})`}
+      opacity={el.opacity}
+      onPointerDown={(e) => startDrag(e, el)}
+      onDoubleClick={() => {
+        if (el.type !== "text") return;
+        setSelectedId(el.id);
+        setEditingTextId(el.id);
+      }}
+      className={tool === "select" && !el.locked ? "cursor-move" : ""}
+      style={{
+        ...(elementFilter(el) ? { filter: elementFilter(el) } : {}),
+        ...(el.locked ? { pointerEvents: "none" as const } : {}),
+      }}
+      dangerouslySetInnerHTML={{
+        __html: editingTextId === el.id ? "" : canvasElementInnerSvg(el),
+      }}
+    />
+  );
+  const layerMatches = (name: string) =>
+    !layerQuery || name.toLowerCase().includes(layerQuery.toLowerCase());
+  const elementLayerRow = (el: CanvasElement, indent: boolean) => (
+    <li
+      key={el.id}
+      className={`group mx-2 flex items-center gap-1 rounded-lg py-1.5 pr-2 text-[13px] ${indent ? "pl-9" : "pl-2"} ${el.id === selectedId ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5"}`}
+    >
+      <button
+        className="min-w-0 flex-1 truncate text-left"
+        onClick={() => setSelectedId(el.id)}
+        onDoubleClick={() => renameLayer(el.id, el.name)}
+        title="Double-click to rename"
+      >
+        <span
+          className="mr-2 inline-block w-4 text-center align-middle text-xs text-slate-500"
+          aria-hidden="true"
+        >
+          {el.type === "image"
+            ? "🖼"
+            : (SHAPES.find((x) => x.type === el.type)?.glyph ?? "✎")}
+        </span>
+        {el.type === "text" ? `Text \u201c${el.text ?? ""}\u201d` : el.name}
+      </button>
+      <span
+        className={`flex shrink-0 ${el.id === selectedId || el.locked ? "" : "opacity-0 group-hover:opacity-100"}`}
+      >
+        <button
+          title={el.locked ? "Unlock" : "Lock (trace over it)"}
+          aria-label={el.locked ? "Unlock layer" : "Lock layer"}
+          className={`px-1.5 py-0.5 text-xs hover:text-white ${el.locked ? "text-[#00d9c0]" : "text-slate-400"}`}
+          onClick={() => updateEl(el.id, { locked: !el.locked }, true)}
+        >
+          {el.locked ? "🔒" : "🔓"}
+        </button>
+        <button
+          title={el.hidden ? "Show" : "Hide"}
+          aria-label={el.hidden ? "Show layer" : "Hide layer"}
+          className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-white"
+          onClick={() => updateEl(el.id, { hidden: !el.hidden }, true)}
+        >
+          {el.hidden ? "🙈" : "👁"}
+        </button>
+        <button
+          title="Delete layer"
+          aria-label="Delete layer"
+          className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-rose-300"
+          onClick={() => deleteElement(el.id)}
+        >
+          ✕
+        </button>
+      </span>
+    </li>
+  );
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-black tracking-tight text-white sm:text-4xl">
-            Icon <span className="bg-linear-to-r from-violet-400 via-fuchsia-400 to-cyan-300 bg-clip-text text-transparent">Creator</span>
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">Create and customize your own unique icon — shapes, text, freehand drawing, then export SVG, PNG or React code.</p>
+    <div className="w-full">
+      {notice && (
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-teal-300/40 bg-[#18181a] px-4 py-2.5 text-sm font-medium text-teal-200 shadow-2xl">
+          {notice}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button className={btn} onClick={undo} disabled={!past.current.length} title="Ctrl+Z">↩ Undo</button>
-          <button className={btn} onClick={redo} disabled={!future.current.length} title="Ctrl+Shift+Z">↪ Redo</button>
-          <button className={btn} onClick={remix}>🎲 Remix</button>
-          <button className={btn} onClick={clearCanvas}>🗑 Clear</button>
-        </div>
-      </div>
+      )}
 
-      {notice && <div className="mb-4 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-2.5 text-sm text-emerald-300">{notice}</div>}
-
-      <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)_300px]">
-        {/* Left: tools + templates */}
-        <div className="order-2 space-y-5 lg:order-1">
-          <section className={panel}>
-            <h2 className={panelTitle}>Tools</h2>
-            <div className="mb-3 grid grid-cols-2 gap-2">
-              <button onClick={() => setTool("select")} className={`${btn} ${tool === "select" ? "border-fuchsia-400/60 bg-fuchsia-500/15 text-white" : ""}`}>↖ Select</button>
-              <button onClick={() => setTool("pen")} className={`${btn} ${tool === "pen" ? "border-fuchsia-400/60 bg-fuchsia-500/15 text-white" : ""}`}>✏️ Pen</button>
-            </div>
-            {tool === "pen" && (
-              <div className="space-y-3">
-                {colorRow("Pen color", penColor, setPenColor, false)}
-                {slider("Pen width", penWidth, 1, 16, 0.5, setPenWidth)}
-                <p className="text-[11px] leading-relaxed text-slate-500">Draw on the canvas with mouse or finger. Release to finish the stroke.</p>
-              </div>
-            )}
-            <h2 className={`${panelTitle} mt-4`}>Add shape</h2>
-            <div className="grid grid-cols-4 gap-2 sm:grid-cols-3">
-              {SHAPES.map((s) => (
-                <button key={s.type} onClick={() => addShape(s.type)} title={`Add ${s.label}`}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-white/10 bg-white/5 px-1 py-2.5 text-[11px] font-medium text-slate-300 transition hover:border-fuchsia-400/50 hover:bg-fuchsia-500/10 hover:text-white">
-                  <span className="text-lg leading-none text-fuchsia-300">{s.glyph}</span>{s.label.split(" ")[0]}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className={panel}>
-            <h2 className={panelTitle}>Templates</h2>
-            <div className="grid grid-cols-3 gap-2 lg:grid-cols-2">
-              {TEMPLATES.map((t) => (
-                <button key={t.id} onClick={() => loadTemplate(t.design)} title={t.label}
-                  className="group rounded-xl border border-white/10 bg-white/5 p-2 transition hover:border-fuchsia-400/50">
-                  <span className={`mx-auto block h-14 w-14 overflow-hidden rounded-lg ${checker}`}
-                    dangerouslySetInnerHTML={{ __html: designToSvg(t.design, 56) }} />
-                  <span className="mt-1.5 block text-[11px] font-medium text-slate-300 group-hover:text-white">{t.label}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        {/* Center: canvas */}
-        <div className="order-1 lg:order-2">
-          <div className={`${panel} p-3! sm:p-4!`}>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-300">
-                <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-fuchsia-500" />
-                Grid
-              </label>
-              <span className="mx-1 hidden h-4 w-px bg-white/10 sm:block" />
-              <span className="text-xs font-medium text-slate-400">Background:</span>
-              <button onClick={() => commit({ ...design, background: "transparent" })}
-                className={`rounded-md border px-2 py-1 text-[11px] ${design.background === "transparent" ? "border-fuchsia-400 text-fuchsia-300" : "border-white/20 text-slate-300"}`}>
-                Transparent
-              </button>
-              {["#0a1931", "#ffffff", "#7c3aed", "#e11d48", "#facc15"].map((c) => (
-                <button key={c} title={c} onClick={() => commit({ ...design, background: c })}
-                  className={`h-8 w-8 rounded-md border sm:h-6 sm:w-6 ${design.background === c ? "border-fuchsia-400 ring-2 ring-fuchsia-500/50" : "border-white/20"}`}
-                  style={{ backgroundColor: c }} />
-              ))}
-              <input type="color" title="Custom background"
-                value={design.background === "transparent" ? "#0a1931" : design.background}
-                onFocus={beginTx} onBlur={endTx}
-                onChange={(e) => setDesign({ ...design, background: e.target.value })}
-                className="h-8 w-10 cursor-pointer sm:h-6 sm:w-8 rounded-md border border-white/20 bg-transparent" />
-              <span className="ml-auto hidden text-[11px] text-slate-500 sm:block">
-                {tool === "pen" ? "Pen: draw on canvas" : "Drag elements to move · Delete key removes"}
-              </span>
-            </div>
-
-            <div className={`relative mx-auto aspect-square w-full max-w-140 overflow-hidden rounded-2xl border border-white/15 ${design.background === "transparent" ? checker : ""}`}
-              style={design.background !== "transparent" ? { backgroundColor: design.background } : undefined}>
-              <svg ref={svgRef} viewBox="0 0 100 100" className={`h-full w-full touch-none ${tool === "pen" ? "cursor-crosshair" : ""}`}
-                onPointerDown={onCanvasDown} onPointerMove={onCanvasMove} onPointerUp={onCanvasUp} onPointerLeave={onCanvasUp}>
-                <rect data-bg="1" width="100" height="100" fill="transparent" />
-                {showGrid && (
-                  <g stroke="rgba(148,163,184,0.18)" strokeWidth="0.25" pointerEvents="none">
-                    {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => (
-                      <g key={n}>
-                        <line x1={n} y1="0" x2={n} y2="100" stroke={n === 50 ? "rgba(217,70,239,0.35)" : undefined} />
-                        <line x1="0" y1={n} x2="100" y2={n} stroke={n === 50 ? "rgba(217,70,239,0.35)" : undefined} />
-                      </g>
-                    ))}
-                  </g>
-                )}
-                {design.elements.filter((e) => !e.hidden).map((el) => (
-                  <g key={el.id} transform={`translate(${el.x} ${el.y}) rotate(${el.rotation})`} opacity={el.opacity}
-                    onPointerDown={(e) => startDrag(e, el)}
-                    className={tool === "select" ? "cursor-move" : ""}
-                    dangerouslySetInnerHTML={{ __html: elementInnerSvg(el) }} />
-                ))}
-                {selected && !selected.hidden && (
-                  <rect x={selected.x - selected.w / 2 - 2} y={selected.y - selected.h / 2 - 2}
-                    width={selected.w + 4} height={selected.h + 4} fill="none"
-                    stroke="#e879f9" strokeWidth="0.7" strokeDasharray="2.5 1.8" pointerEvents="none"
-                    transform={`rotate(${selected.rotation} ${selected.x} ${selected.y})`} />
-                )}
-                {draftPath && draftPath.length > 1 && (
-                  <polyline points={draftPath.map((p) => `${p.x},${p.y}`).join(" ")} fill="none"
-                    stroke={penColor} strokeWidth={penWidth} strokeLinejoin="round" strokeLinecap="round" pointerEvents="none" />
-                )}
-              </svg>
-              {design.elements.length === 0 && (
-                <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                  <p className="max-w-60 text-sm text-slate-400">Empty canvas — add a shape, pick a template, or draw with the pen.</p>
+      {/* ── Editor shell (Penpot workspace style) ─────────────────── */}
+      <div className="relative flex min-h-dvh flex-col overflow-hidden bg-[#18181a] text-slate-200 lg:h-dvh lg:flex-row">
+        {/* LEFT: file + pages + layers/templates/saved */}
+        <aside className="order-2 flex w-full shrink-0 flex-col bg-[#18181a] lg:order-1 lg:w-66 lg:overflow-y-auto">
+          <div className="px-4 pb-3 pt-4">
+            <div className="flex items-start gap-2.5">
+              <Link
+                href="/"
+                title="Back to NIconHub home"
+                className="mt-0.5 shrink-0"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/icon.svg"
+                  alt="NIconHub home"
+                  width={26}
+                  height={26}
+                  className="h-6.5 w-6.5"
+                />
+              </Link>
+              <div className="min-w-0 flex-1">
+                <Link
+                  href="/"
+                  className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 transition hover:text-slate-300"
+                >
+                  N<span className="text-[#d971e7]">Icon</span>Hub
+                </Link>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#00d9c0]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    value={iconName}
+                    onChange={(e) => setIconName(e.target.value)}
+                    aria-label="Design name"
+                    title="Design name"
+                    className="w-full min-w-0 rounded bg-transparent px-0.5 py-0.5 text-[15px] font-bold text-white outline-none transition hover:bg-white/5 focus:bg-white/5"
+                  />
                 </div>
-              )}
+              </div>
+              <div className="relative shrink-0">
+                <button
+                  onClick={() => setFileMenu((o) => !o)}
+                  title="File menu"
+                  aria-label="File menu"
+                  aria-haspopup="menu"
+                  aria-expanded={fileMenu}
+                  className="rounded-md px-1.5 py-1 text-lg leading-none text-slate-400 transition hover:bg-white/5 hover:text-white"
+                >
+                  ⋮
+                </button>
+                {fileMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-lg border border-white/10 bg-[#101012] py-1.5 shadow-2xl shadow-black/70"
+                  >
+                    {[
+                      {
+                        label: "Rename",
+                        fn: () => {
+                          const n = window.prompt("Design name", iconName);
+                          if (n?.trim()) setIconName(n.trim());
+                        },
+                      },
+                      { label: "Save design", fn: saveDesign },
+                      { label: "Export SVG", fn: exportSvg },
+                      { label: "Export PNG", fn: exportPng },
+                      {
+                        label: "Publish to Community",
+                        fn: () => setShowPublish(true),
+                      },
+                      { label: "Remix", fn: remix },
+                      { label: "Clear canvas", fn: clearCanvas },
+                      {
+                        label: "Back to NIconHub home",
+                        fn: () => router.push("/"),
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.label}
+                        role="menuitem"
+                        onClick={() => {
+                          setFileMenu(false);
+                          item.fn();
+                        }}
+                        className="flex w-full px-3.5 py-2 text-left text-sm text-slate-200 transition hover:bg-white/5"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-end gap-4">
-              <span className="text-xs font-medium text-slate-400">Small-size check:</span>
-              {[16, 24, 32, 48].map((s) => (
-                <span key={s} className="flex flex-col items-center gap-1">
-                  <span className={`block overflow-hidden rounded ${checker}`} style={{ width: s, height: s }}
-                    dangerouslySetInnerHTML={{ __html: previewSvg.replace('width="96" height="96"', `width="${s}" height="${s}"`) }} />
-                  <span className="text-[10px] text-slate-500">{s}px</span>
+            <div
+              className="mt-4 flex rounded-lg bg-black/60 p-1"
+              role="tablist"
+              aria-label="Left panel"
+            >
+              <button
+                role="tab"
+                aria-selected={leftTab === "layers"}
+                className={segTab(leftTab === "layers")}
+                onClick={() => setLeftTab("layers")}
+              >
+                Layers
+              </button>
+              <button
+                role="tab"
+                aria-selected={leftTab === "templates"}
+                className={segTab(leftTab === "templates")}
+                onClick={() => setLeftTab("templates")}
+              >
+                Templates
+              </button>
+              <button
+                role="tab"
+                aria-selected={leftTab === "saved"}
+                className={segTab(leftTab === "saved")}
+                onClick={() => setLeftTab("saved")}
+              >
+                Saved
+              </button>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => toggleSec("pages")}
+                aria-expanded={openSec.pages ?? true}
+                className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
+              >
+                {chevron(openSec.pages ?? true)} Pages
+              </button>
+              <button
+                onClick={clearCanvas}
+                title="New page (clear canvas)"
+                aria-label="New page"
+                className="rounded px-1.5 text-base leading-none text-slate-400 transition hover:bg-white/5 hover:text-white"
+              >
+                +
+              </button>
+            </div>
+            <div
+              className="grid transition-all duration-200 ease-out"
+              style={{
+                gridTemplateRows: (openSec.pages ?? true) ? "1fr" : "0fr",
+                opacity: (openSec.pages ?? true) ? 1 : 0,
+              }}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className="mt-1.5 flex items-center gap-2 rounded-lg bg-[#2d3434] px-3 py-1.75 text-[13px] text-[#00d9c0]">
+                  <span aria-hidden="true" className="text-xs">
+                    ▣
+                  </span>
+                  <span className="truncate">Page 1</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-white/5 px-4 py-3">
+            {leftTab === "layers" && (
+              <>
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => toggleSec("page1")}
+                    aria-expanded={openSec.page1 ?? true}
+                    className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
+                  >
+                    {chevron(openSec.page1 ?? true)} Page 1
+                  </button>
+                  <button
+                    onClick={() => setLayerSearchOpen((o) => !o)}
+                    title="Search layers"
+                    aria-label="Search layers"
+                    aria-expanded={layerSearchOpen}
+                    className="text-sm normal-case text-slate-500 transition hover:text-white"
+                  >
+                    ⌕
+                  </button>
+                </div>
+                <div
+                  className="grid transition-all duration-200 ease-out"
+                  style={{
+                    gridTemplateRows: (openSec.page1 ?? true) ? "1fr" : "0fr",
+                    opacity: (openSec.page1 ?? true) ? 1 : 0,
+                  }}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    {layerSearchOpen && (
+                      <input
+                        autoFocus
+                        value={layerQuery}
+                        onChange={(e) => setLayerQuery(e.target.value)}
+                        placeholder="Search layers"
+                        aria-label="Search layers"
+                        className="mt-2 w-full rounded-md bg-[#212325] px-2.5 py-1.5 text-xs text-slate-100 outline-none placeholder:text-slate-500 focus:ring-1 focus:ring-teal-300/50"
+                      />
+                    )}
+                    {boards.length === 0 && design.elements.length === 0 ? (
+                      <p className="mt-3 text-[13px] text-slate-500">
+                        No elements yet.
+                      </p>
+                    ) : (
+                      <ul className="mt-2">
+                        {[...boards].reverse().map((b) => {
+                          const children = [...design.elements]
+                            .reverse()
+                            .filter((el) => el.boardId === b.id);
+                          const collapsed = collapsedBoards.includes(b.id);
+                          const visibleChildren = children.filter(
+                            (el) =>
+                              layerMatches(el.name) ||
+                              layerMatches(el.text ?? ""),
+                          );
+                          if (
+                            layerQuery &&
+                            !layerMatches(b.name) &&
+                            visibleChildren.length === 0
+                          )
+                            return null;
+                          return (
+                            <li key={b.id}>
+                              <div
+                                className={`group mx-2 flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] ${b.id === selectedId ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5"}`}
+                              >
+                                <button
+                                  title={collapsed ? "Expand" : "Collapse"}
+                                  aria-label={
+                                    collapsed
+                                      ? "Expand board"
+                                      : "Collapse board"
+                                  }
+                                  aria-expanded={!collapsed}
+                                  className="grid w-4 shrink-0 cursor-pointer place-items-center text-slate-500 transition hover:text-white"
+                                  onClick={() =>
+                                    setCollapsedBoards((cur) =>
+                                      collapsed
+                                        ? cur.filter((id) => id !== b.id)
+                                        : [...cur, b.id],
+                                    )
+                                  }
+                                >
+                                  {chevron(!collapsed)}
+                                </button>
+                                <button
+                                  className="min-w-0 flex-1 truncate text-left"
+                                  onClick={() => setSelectedId(b.id)}
+                                  onDoubleClick={() =>
+                                    renameLayer(b.id, b.name)
+                                  }
+                                  title="Double-click to rename"
+                                >
+                                  <span
+                                    className="mr-2 inline-block w-4 text-center align-middle text-xs text-slate-500"
+                                    aria-hidden="true"
+                                  >
+                                    ▣
+                                  </span>
+                                  {b.name}
+                                </button>
+                                <span
+                                  className={`flex shrink-0 ${b.id === selectedId ? "" : "opacity-0 group-hover:opacity-100"}`}
+                                >
+                                  <button
+                                    title={b.hidden ? "Show" : "Hide"}
+                                    aria-label={
+                                      b.hidden ? "Show board" : "Hide board"
+                                    }
+                                    className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-white"
+                                    onClick={() =>
+                                      updateBoard(
+                                        b.id,
+                                        { hidden: !b.hidden },
+                                        true,
+                                      )
+                                    }
+                                  >
+                                    {b.hidden ? "🙈" : "👁"}
+                                  </button>
+                                  <button
+                                    title="Delete board"
+                                    aria-label="Delete board"
+                                    className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-rose-300"
+                                    onClick={() => deleteBoard(b.id)}
+                                  >
+                                    ✕
+                                  </button>
+                                </span>
+                              </div>
+                              <div
+                                className="grid transition-all duration-200 ease-out"
+                                style={{
+                                  gridTemplateRows: collapsed ? "0fr" : "1fr",
+                                  opacity: collapsed ? 0 : 1,
+                                }}
+                              >
+                                <div className="min-h-0 overflow-hidden">
+                                  <ul>
+                                    {visibleChildren.map((el) =>
+                                      elementLayerRow(el, true),
+                                    )}
+                                  </ul>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                        {[...design.elements]
+                          .reverse()
+                          .filter(
+                            (el) =>
+                              !el.boardId &&
+                              (layerMatches(el.name) ||
+                                layerMatches(el.text ?? "")),
+                          )
+                          .map((el) => elementLayerRow(el, false))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {leftTab === "templates" && (
+              <>
+                {secHeader("templates", "Templates")}
+                {collapse(
+                  "templates",
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {TEMPLATES.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => loadTemplate(t.design)}
+                        title={t.label}
+                        className="group rounded-lg bg-[#212325] p-1.5 transition hover:ring-1 hover:ring-teal-300/60"
+                      >
+                        <span
+                          className={`block aspect-square w-full overflow-hidden rounded ${checker}`}
+                          dangerouslySetInnerHTML={{
+                            __html: designToSvg(t.design, 64),
+                          }}
+                        />
+                        <span className="mt-1 block truncate text-[10px] font-medium text-slate-400 group-hover:text-white">
+                          {t.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>,
+                )}
+                <div className="mt-5">{secHeader("colors", "Colors")}</div>
+                {collapse(
+                  "colors",
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        title={c}
+                        aria-label={`Color ${c}`}
+                        onClick={() => {
+                          if (selected)
+                            updateEl(selected.id, { fill: c }, true);
+                          else setPenColor(c);
+                        }}
+                        className="h-6 w-6 rounded-full border border-white/25 transition hover:ring-1 hover:ring-teal-300"
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>,
+                )}
+                <div className="mt-5">
+                  {secHeader("typographies", "Typographies")}
+                </div>
+                {collapse(
+                  "typographies",
+                  <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                    There are no typography styles in your library yet
+                  </p>,
+                )}
+              </>
+            )}
+
+            {leftTab === "saved" && (
+              <>
+                {secHeader("saved", "Saved designs")}
+                {collapse(
+                  "saved",
+                  <>
+                    <button
+                      className={`${btn} mt-3 w-full`}
+                      onClick={saveDesign}
+                    >
+                      💾 Save design (this browser)
+                    </button>
+                    {saved.length === 0 ? (
+                      <p className="mt-3 text-[13px] text-slate-500">
+                        Nothing saved yet.
+                      </p>
+                    ) : (
+                      <ul className="mt-3 space-y-1.5">
+                        {saved.map((s) => (
+                          <li
+                            key={s.id}
+                            className="flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2 text-sm text-slate-300"
+                          >
+                            <span
+                              className={`block h-8 w-8 shrink-0 overflow-hidden rounded ${checker}`}
+                              dangerouslySetInnerHTML={{
+                                __html: designToSvg(
+                                  normalize(toLocal(s.design)),
+                                  32,
+                                ),
+                              }}
+                            />
+                            <span className="min-w-0 flex-1 truncate">
+                              {s.name}
+                              <span className="block text-[10px] text-slate-500">
+                                {new Date(s.updatedAt).toLocaleDateString()}
+                              </span>
+                            </span>
+                            <button
+                              className="text-xs font-medium text-[#00d9c0] hover:text-teal-200"
+                              onClick={() => {
+                                const ld = toLocal(s.design);
+                                commit(ld);
+                                setIconName(s.name);
+                                setSelectedId(null);
+                                centerContent(ld);
+                              }}
+                            >
+                              Load
+                            </button>
+                            <button
+                              className="px-1.5 py-1 text-slate-400 hover:text-rose-300"
+                              title="Delete saved design"
+                              aria-label="Delete saved design"
+                              onClick={() =>
+                                persist(saved.filter((x) => x.id !== s.id))
+                              }
+                            >
+                              ✕
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>,
+                )}
+              </>
+            )}
+          </div>
+        </aside>
+
+        {/* CENTER: rulers + blank canvas (no top bar, like Penpot) */}
+        <main className="relative order-1 flex min-w-0 flex-1 flex-col bg-[#18181a] lg:order-2">
+          {/* top ruler (Penpot: dark, numbers every 50 canvas px) */}
+          <div className="flex shrink-0">
+            <div
+              aria-hidden="true"
+              className="hidden h-6 w-6 shrink-0 bg-[#18181a] sm:block"
+            />
+            <div
+              aria-hidden="true"
+              className="relative hidden h-6 flex-1 select-none overflow-hidden bg-[#18181a] text-[9px] text-slate-500 sm:block"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(90deg, rgba(148,163,184,0.45) 0 1px, transparent 1px 10px)",
+                backgroundSize: `${10 * zoom}px 5px`,
+                backgroundRepeat: "repeat-x",
+                backgroundPosition: `${cam.x}px 100%`,
+              }}
+            >
+              {selBox && !(selBox as IconElement).hidden && (
+                <>
+                  <span
+                    className="absolute top-0 h-full bg-[#134f49]"
+                    style={{
+                      left: rulerX(selBox.x - selBox.w / 2),
+                      width: `${selBox.w * zoom}px`,
+                    }}
+                  />
+                  <span
+                    className="absolute top-1.25 -translate-x-1/2 bg-[#134f49] px-0.5 font-semibold text-[#00d9c0]"
+                    style={{ left: rulerX(selBox.x - selBox.w / 2) }}
+                  >
+                    {Math.round(selBox.x - selBox.w / 2)}
+                  </span>
+                  <span
+                    className="absolute top-1.25 -translate-x-1/2 bg-[#134f49] px-0.5 font-semibold text-[#00d9c0]"
+                    style={{ left: rulerX(selBox.x + selBox.w / 2) }}
+                  >
+                    {Math.round(selBox.x + selBox.w / 2)}
+                  </span>
+                </>
+              )}
+              {rulerNums.map((n) => (
+                <span
+                  key={n}
+                  className={`absolute top-1.25 ${n === 0 ? "pl-0.5" : "-translate-x-1/2"}`}
+                  style={{ left: rulerX(n) }}
+                >
+                  {n}
                 </span>
               ))}
             </div>
           </div>
-        </div>
 
-        {/* Right: properties, layers, export, saved */}
-        <div className="order-3 space-y-5">
-          <section className={panel}>
-            <h2 className={panelTitle}>Element</h2>
-            {!selected ? (
-              <p className="text-sm text-slate-500">Select an element on the canvas or in Layers to edit it.</p>
-            ) : (
-              <div className="space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-sm font-semibold text-white">{selected.name}</span>
-                  <div className="flex gap-1">
-                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Duplicate" onClick={() => duplicate(selected.id)}>⧉</button>
-                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Bring forward" onClick={() => reorder(selected.id, 1)}>↑</button>
-                    <button className={`${btn} px-2.5! py-2! text-xs`} title="Send backward" onClick={() => reorder(selected.id, -1)}>↓</button>
-                    <button className={`${btn} px-2.5! py-2! text-xs hover:border-rose-400/60! hover:text-rose-300`} title="Delete" onClick={() => deleteElement(selected.id)}>🗑</button>
-                  </div>
-                </div>
-                {selected.type === "text" && (
-                  <>
-                    <label className="block text-xs font-medium text-slate-400">Text
-                      <input value={selected.text ?? ""} maxLength={12}
-                        onFocus={beginTx} onBlur={endTx}
-                        onChange={(e) => updateEl(selected.id, { text: e.target.value })}
-                        className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-fuchsia-400/60" />
-                    </label>
-                    {slider("Font size", selected.fontSize ?? 52, 10, 96, 1, (v) => updateEl(selected.id, { fontSize: v }))}
-                    <label className="block text-xs font-medium text-slate-400">Font weight
-                      <select value={selected.fontWeight ?? 800}
-                        onChange={(e) => updateEl(selected.id, { fontWeight: Number(e.target.value) }, true)}
-                        className="mt-1 w-full rounded-lg border border-white/10 bg-[#0b1220] px-3 py-2 text-sm text-white outline-none">
-                        {[400, 600, 700, 800, 900].map((w) => <option key={w} value={w}>{w}</option>)}
-                      </select>
-                    </label>
-                  </>
-                )}
-                {selected.type !== "text" && selected.type !== "path" && (
-                  <>
-                    {slider("Width", selected.w, 4, 100, 1, (v) => updateEl(selected.id, { w: v }))}
-                    {slider("Height", selected.h, 4, 100, 1, (v) => updateEl(selected.id, { h: v }))}
-                  </>
-                )}
-                {(selected.type === "rect" || selected.type === "roundedRect") &&
-                  slider("Corner radius", selected.radius, 0, 40, 1, (v) => updateEl(selected.id, { radius: v }))}
-                {slider("Rotation", selected.rotation, -180, 180, 1, (v) => updateEl(selected.id, { rotation: v }), "°")}
-                {slider("Opacity", selected.opacity, 0.05, 1, 0.05, (v) => updateEl(selected.id, { opacity: v }))}
-                {slider("Position X", selected.x, 0, 100, 0.5, (v) => updateEl(selected.id, { x: v }))}
-                {slider("Position Y", selected.y, 0, 100, 0.5, (v) => updateEl(selected.id, { y: v }))}
-                {colorRow("Fill", selected.fill, (v) => updateEl(selected.id, { fill: v }), true)}
-                {colorRow("Stroke", selected.stroke, (v) => updateEl(selected.id, { stroke: v }), true)}
-                {slider("Stroke width", selected.strokeWidth, 0, 16, 0.5, (v) => updateEl(selected.id, { strokeWidth: v }))}
-              </div>
-            )}
-          </section>
-
-          <section className={panel}>
-            <h2 className={panelTitle}>Layers ({design.elements.length})</h2>
-            {design.elements.length === 0
-              ? <p className="text-sm text-slate-500">No elements yet.</p>
-              : (
-                <ul className="space-y-1.5">
-                  {[...design.elements].reverse().map((el) => (
-                    <li key={el.id}
-                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-sm ${el.id === selectedId ? "border-fuchsia-400/60 bg-fuchsia-500/10 text-white" : "border-white/10 bg-white/5 text-slate-300"}`}>
-                      <button className="flex-1 truncate text-left" onClick={() => setSelectedId(el.id)}>
-                        <span className="mr-2 inline-block h-3 w-3 rounded-sm border border-white/25 align-middle"
-                          style={{ backgroundColor: el.fill !== "none" ? el.fill : el.stroke !== "none" ? el.stroke : "transparent" }} />
-                        {el.type === "text" ? `Text “${el.text ?? ""}”` : el.name}
-                      </button>
-                      <button title={el.hidden ? "Show" : "Hide"} className="px-2 py-1 text-slate-400 hover:text-white"
-                        onClick={() => updateEl(el.id, { hidden: !el.hidden }, true)}>{el.hidden ? "🙈" : "👁"}</button>
-                      <button title="Delete layer" className="px-2 py-1 text-slate-400 hover:text-rose-300"
-                        onClick={() => deleteElement(el.id)}>✕</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-          </section>
-
-          <section className={panel}>
-            <h2 className={panelTitle}>Export & save</h2>
-            <label className="mb-3 block text-xs font-medium text-slate-400">Icon name
-              <input value={iconName} onChange={(e) => setIconName(e.target.value)} placeholder="my-icon"
-                className="mt-1 w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-fuchsia-400/60" />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button className={`${btn} border-fuchsia-400/50! bg-fuchsia-500/15! font-semibold text-white`} onClick={exportSvg}>⬇ SVG</button>
-              <button className={`${btn} border-cyan-400/40! bg-cyan-500/10! font-semibold text-white`} onClick={exportPng}>⬇ PNG 512</button>
-              <button className={btn} onClick={async () => flash(await copyText(designToSvg(design)) ? "SVG code copied ✓" : "Copy failed")}>Copy SVG</button>
-              <button className={btn} onClick={async () => flash(await copyText(designToJsx(design, toComponentName(iconName))) ? "React component copied ✓" : "Copy failed")}>Copy JSX</button>
-            </div>
-            <button className={`${btn} mt-2 w-full`} onClick={saveDesign}>💾 Save design (this browser)</button>
-            <button
-              className={`${btn} mt-2 w-full border-cyan-400/50! bg-cyan-500/15! font-semibold text-white disabled:opacity-50`}
-              disabled={design.elements.length === 0}
-              onClick={() => setShowPublish(true)}
+          <div className="relative flex min-h-0 flex-1">
+            {/* left ruler */}
+            <div
+              aria-hidden="true"
+              className="relative hidden w-6 shrink-0 select-none overflow-hidden bg-[#18181a] text-[9px] text-slate-500 sm:block"
+              style={{
+                backgroundImage:
+                  "repeating-linear-gradient(0deg, rgba(148,163,184,0.45) 0 1px, transparent 1px 10px)",
+                backgroundSize: `5px ${10 * zoom}px`,
+                backgroundRepeat: "repeat-y",
+                backgroundPosition: `100% ${cam.y}px`,
+              }}
             >
-              🌍 Publish to Community
-            </button>
-            {saved.length > 0 && (
-              <ul className="mt-3 space-y-1.5">
-                {saved.map((s) => (
-                  <li key={s.id} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-sm text-slate-300">
-                    <span className={`block h-8 w-8 shrink-0 overflow-hidden rounded ${checker}`}
-                      dangerouslySetInnerHTML={{ __html: designToSvg(s.design, 32) }} />
-                    <span className="flex-1 truncate">{s.name}
-                      <span className="block text-[10px] text-slate-500">{new Date(s.updatedAt).toLocaleDateString()}</span>
+              {selBox && !(selBox as IconElement).hidden && (
+                <>
+                  <span
+                    className="absolute left-0 w-full bg-[#134f49]"
+                    style={{
+                      top: rulerY(selBox.y - selBox.h / 2),
+                      height: `${selBox.h * zoom}px`,
+                    }}
+                  />
+                  <span
+                    className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#134f49] px-0.5 font-semibold text-[#00d9c0] [writing-mode:vertical-rl]"
+                    style={{ top: rulerY(selBox.y - selBox.h / 2) }}
+                  >
+                    {Math.round(selBox.y - selBox.h / 2)}
+                  </span>
+                  <span
+                    className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#134f49] px-0.5 font-semibold text-[#00d9c0] [writing-mode:vertical-rl]"
+                    style={{ top: rulerY(selBox.y + selBox.h / 2) }}
+                  >
+                    {Math.round(selBox.y + selBox.h / 2)}
+                  </span>
+                </>
+              )}
+              {rulerNums.map((n) => (
+                <span
+                  key={n}
+                  className={`absolute left-1/2 -translate-x-1/2 [writing-mode:vertical-rl] ${n === 0 ? "pt-0.5" : "-translate-y-1/2"}`}
+                  style={{ top: rulerY(n) }}
+                >
+                  {n}
+                </span>
+              ))}
+            </div>
+
+            {/* blank light canvas, rounded corners against the dark chrome */}
+            <div
+              ref={canvasWrapRef}
+              className={`relative min-h-110 flex-1 overflow-hidden rounded-[10px] ${spaceDown ? "cursor-grab" : ""}`}
+              style={{
+                backgroundColor:
+                  design.background === "transparent"
+                    ? CANVAS_BG
+                    : design.background,
+              }}
+              onPointerDown={(e) => {
+                if (!spaceDown && e.button !== 1) return;
+                e.preventDefault();
+                pan.current = {
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  camX: cam.x,
+                  camY: cam.y,
+                };
+                (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const p = pan.current;
+                if (!p) return;
+                setCam({
+                  x: p.camX + (e.clientX - p.startX),
+                  y: p.camY + (e.clientY - p.startY),
+                });
+              }}
+              onPointerUp={() => {
+                pan.current = null;
+              }}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes("Files")) {
+                  e.preventDefault();
+                  setDragOver(true);
+                }
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const fs = Array.from(e.dataTransfer.files ?? []);
+                if (!fs.length) return;
+                const rect = (
+                  e.currentTarget as HTMLDivElement
+                ).getBoundingClientRect();
+                void importImages(fs, {
+                  x: (e.clientX - rect.left - cam.x) / zoom,
+                  y: (e.clientY - rect.top - cam.y) / zoom,
+                });
+              }}
+            >
+              {dragOver && (
+                <div className="pointer-events-none absolute inset-3 z-30 grid place-items-center rounded-[10px] border-2 border-dashed border-[#00c9ae] bg-[#00c9ae]/10">
+                  <span className="rounded-md bg-[#101012] px-3 py-1.5 text-sm font-semibold text-[#00d9c0]">
+                    Drop image to import
+                  </span>
+                </div>
+              )}
+              <svg
+                ref={svgRef}
+                className={`absolute inset-0 h-full w-full touch-none ${tool === "pen" || tool === "shape" || tool === "board" || tool === "text" ? "cursor-crosshair" : ""}`}
+                onPointerDown={onCanvasDown}
+                onPointerMove={onCanvasMove}
+                onPointerUp={onCanvasUp}
+              >
+                <defs>
+                  <pattern
+                    id="pixel-grid"
+                    width="10"
+                    height="10"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <path
+                      d="M10 0H0V10"
+                      fill="none"
+                      stroke="#0070e4"
+                      strokeWidth="0.5"
+                      opacity="0.35"
+                    />
+                  </pattern>
+                  <pattern
+                    id="board-checker"
+                    width="16"
+                    height="16"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <rect width="16" height="16" fill="#fafafa" />
+                    <rect width="8" height="8" fill="#e4e4e7" />
+                    <rect x="8" y="8" width="8" height="8" fill="#e4e4e7" />
+                  </pattern>
+                  {boards.map((b) => (
+                    <clipPath key={b.id} id={`board-clip-${b.id}`}>
+                      <rect
+                        x={b.x - b.w / 2}
+                        y={b.y - b.h / 2}
+                        width={b.w}
+                        height={b.h}
+                      />
+                    </clipPath>
+                  ))}
+                </defs>
+                <rect
+                  data-bg="1"
+                  x={-100000}
+                  y={-100000}
+                  width={200000}
+                  height={200000}
+                  fill="transparent"
+                />
+                <g transform={`translate(${cam.x} ${cam.y}) scale(${zoom})`}>
+                  {showGrid && (
+                    <rect
+                      x={-5000}
+                      y={-5000}
+                      width={10000}
+                      height={10000}
+                      fill="url(#pixel-grid)"
+                      pointerEvents="none"
+                    />
+                  )}
+                  {boards
+                    .filter((b) => !b.hidden)
+                    .map((b) => (
+                      <g key={b.id} opacity={b.opacity ?? 1}>
+                        <text
+                          x={b.x - b.w / 2}
+                          y={b.y - b.h / 2 - 8 / zoom}
+                          fontSize={12 / zoom}
+                          fontWeight="500"
+                          pointerEvents="none"
+                          fill={b.id === selectedId ? "#00a88f" : "#64748b"}
+                        >
+                          {b.name}
+                        </text>
+                        <rect
+                          x={b.x - b.w / 2}
+                          y={b.y - b.h / 2}
+                          width={b.w}
+                          height={b.h}
+                          fill={
+                            b.fill === "transparent" || b.fill === "none"
+                              ? "url(#board-checker)"
+                              : b.fill
+                          }
+                          stroke="rgba(0,0,0,0.12)"
+                          strokeWidth={1 / zoom}
+                          className={tool === "select" ? "cursor-move" : ""}
+                          onPointerDown={(e) => startBoardDrag(e, b)}
+                        />
+                      </g>
+                    ))}
+                  {design.elements
+                    .filter((e) => !e.hidden && !e.boardId)
+                    .map(renderElement)}
+                  {boards
+                    .filter((b) => !b.hidden)
+                    .map((b) => (
+                      <g
+                        key={`contents-${b.id}`}
+                        clipPath={`url(#board-clip-${b.id})`}
+                      >
+                        {design.elements
+                          .filter((e) => !e.hidden && e.boardId === b.id)
+                          .map(renderElement)}
+                      </g>
+                    ))}
+                  {drawPreview && (drawPreview.w > 0 || drawPreview.h > 0) && (
+                    <g pointerEvents="none">
+                      {tool === "board" ? (
+                        <rect
+                          x={drawPreview.x - drawPreview.w / 2}
+                          y={drawPreview.y - drawPreview.h / 2}
+                          width={drawPreview.w}
+                          height={drawPreview.h}
+                          fill="#ffffff"
+                        />
+                      ) : tool === "text" ? (
+                        <rect
+                          x={drawPreview.x - drawPreview.w / 2}
+                          y={drawPreview.y - drawPreview.h / 2}
+                          width={drawPreview.w}
+                          height={drawPreview.h}
+                          fill="none"
+                        />
+                      ) : (
+                        <g
+                          transform={`translate(${drawPreview.x} ${drawPreview.y})`}
+                          opacity={0.85}
+                          dangerouslySetInnerHTML={{
+                            __html: canvasElementInnerSvg(
+                              makeElement(armedShape, {
+                                w: Math.max(8, drawPreview.w),
+                                h: Math.max(8, drawPreview.h),
+                                strokeWidth: 5,
+                                radius:
+                                  armedShape === "roundedRect"
+                                    ? Math.min(
+                                        24,
+                                        Math.max(6, drawPreview.w * 0.14),
+                                      )
+                                    : 0,
+                              }),
+                            ),
+                          }}
+                        />
+                      )}
+                      <rect
+                        x={drawPreview.x - drawPreview.w / 2}
+                        y={drawPreview.y - drawPreview.h / 2}
+                        width={drawPreview.w}
+                        height={drawPreview.h}
+                        fill="none"
+                        stroke="#00c9ae"
+                        strokeWidth={1.2 / zoom}
+                      />
+                      {(
+                        [
+                          [-1, -1],
+                          [1, -1],
+                          [-1, 1],
+                          [1, 1],
+                        ] as const
+                      ).map(([sx, sy]) => (
+                        <circle
+                          key={`${sx},${sy}`}
+                          cx={drawPreview.x + (sx * drawPreview.w) / 2}
+                          cy={drawPreview.y + (sy * drawPreview.h) / 2}
+                          r={4.5 / zoom}
+                          fill="#ffffff"
+                          stroke="#00c9ae"
+                          strokeWidth={1.2 / zoom}
+                        />
+                      ))}
+                      <g
+                        transform={`translate(${drawPreview.x} ${drawPreview.y + drawPreview.h / 2 + 16 / zoom})`}
+                      >
+                        <rect
+                          x={-34 / zoom}
+                          y={-10 / zoom}
+                          width={68 / zoom}
+                          height={20 / zoom}
+                          rx={3 / zoom}
+                          fill="#00c9ae"
+                        />
+                        <text
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={12 / zoom}
+                          fontWeight="700"
+                          fill="#ffffff"
+                        >
+                          {Math.round(drawPreview.w)} x{" "}
+                          {Math.round(drawPreview.h)}
+                        </text>
+                      </g>
+                    </g>
+                  )}
+                  {guides.x !== null && (
+                    <line
+                      x1={guides.x}
+                      y1={-5000}
+                      x2={guides.x}
+                      y2={5000}
+                      stroke="#e6007e"
+                      strokeWidth={1 / zoom}
+                      pointerEvents="none"
+                    />
+                  )}
+                  {guides.y !== null && (
+                    <line
+                      x1={-5000}
+                      y1={guides.y}
+                      x2={5000}
+                      y2={guides.y}
+                      stroke="#e6007e"
+                      strokeWidth={1 / zoom}
+                      pointerEvents="none"
+                    />
+                  )}
+                  {selBox && !(selBox as IconElement).hidden && (
+                    <g
+                      transform={`rotate(${selected?.rotation ?? 0} ${selBox.x} ${selBox.y})`}
+                    >
+                      <rect
+                        x={selBox.x - selBox.w / 2}
+                        y={selBox.y - selBox.h / 2}
+                        width={selBox.w}
+                        height={selBox.h}
+                        fill="none"
+                        pointerEvents="none"
+                        stroke="#00c9ae"
+                        strokeWidth={1.2 / zoom}
+                      />
+                      {(
+                        [
+                          [-1, -1],
+                          [0, -1],
+                          [1, -1],
+                          [-1, 0],
+                          [1, 0],
+                          [-1, 1],
+                          [0, 1],
+                          [1, 1],
+                        ] as const
+                      ).map(([sx, sy]) => (
+                        <circle
+                          key={`${sx},${sy}`}
+                          cx={selBox.x + (sx * selBox.w) / 2}
+                          cy={selBox.y + (sy * selBox.h) / 2}
+                          r={4.5 / zoom}
+                          fill="#ffffff"
+                          stroke="#00c9ae"
+                          strokeWidth={1.2 / zoom}
+                          className={
+                            sx === 0
+                              ? "cursor-ns-resize"
+                              : sy === 0
+                                ? "cursor-ew-resize"
+                                : sx * sy > 0
+                                  ? "cursor-nwse-resize"
+                                  : "cursor-nesw-resize"
+                          }
+                          onPointerDown={(e) => startResize(e, sx, sy)}
+                        />
+                      ))}
+                      <g
+                        transform={`translate(${selBox.x} ${selBox.y + selBox.h / 2 + 16 / zoom})`}
+                      >
+                        <rect
+                          x={-34 / zoom}
+                          y={-10 / zoom}
+                          width={68 / zoom}
+                          height={20 / zoom}
+                          rx={3 / zoom}
+                          fill="#00c9ae"
+                          pointerEvents="none"
+                        />
+                        <text
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize={12 / zoom}
+                          fontWeight="700"
+                          fill="#ffffff"
+                          pointerEvents="none"
+                        >
+                          {Math.round(selBox.w)} x {Math.round(selBox.h)}
+                        </text>
+                      </g>
+                    </g>
+                  )}
+                  {draftPath && draftPath.length > 1 && (
+                    <polyline
+                      points={draftPath.map((p) => `${p.x},${p.y}`).join(" ")}
+                      fill="none"
+                      stroke={penColor}
+                      strokeWidth={penWidth}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      pointerEvents="none"
+                    />
+                  )}
+                </g>
+              </svg>
+
+              {editingText && (
+                <textarea
+                  autoFocus
+                  value={editingText.text ?? ""}
+                  aria-label="Edit text"
+                  onFocus={(e) => {
+                    beginTx();
+                    e.currentTarget.select();
+                  }}
+                  onBlur={() => {
+                    endTx();
+                    setEditingTextId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      (e.target as HTMLTextAreaElement).blur();
+                    }
+                    e.stopPropagation();
+                  }}
+                  onChange={(e) =>
+                    updateEl(editingText.id, {
+                      text: e.target.value.slice(0, 60),
+                    })
+                  }
+                  className="absolute z-30 resize-none overflow-hidden bg-transparent text-center outline-none ring-1 ring-[#00c9ae]"
+                  style={{
+                    left: cam.x + (editingText.x - editingText.w / 2) * zoom,
+                    top: cam.y + (editingText.y - editingText.h / 2) * zoom,
+                    width: Math.max(60, editingText.w * zoom),
+                    height: Math.max(36, editingText.h * zoom),
+                    fontFamily: editingText.fontFamily ?? "Source Sans Pro",
+                    fontSize: (editingText.fontSize ?? 32) * zoom,
+                    fontWeight: editingText.fontWeight ?? 400,
+                    color:
+                      editingText.fill === "none"
+                        ? "#111827"
+                        : editingText.fill,
+                    lineHeight: 1.1,
+                  }}
+                />
+              )}
+
+              {/* bottom-left palette box (Penpot style: droplet + T only) */}
+              <div className="absolute bottom-3 left-3 z-20">
+                {palette === "color" && (
+                  <div className="absolute bottom-full left-0 mb-2 w-52 rounded-lg border border-white/10 bg-[#101012] p-3 shadow-2xl">
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {PRESETS.map((c) => (
+                        <button
+                          key={c}
+                          title={c}
+                          aria-label={`Color ${c}`}
+                          onClick={() => {
+                            if (selected) {
+                              beginTx();
+                              updateEl(selected.id, { fill: c });
+                              setTimeout(endTx, 0);
+                            } else setPenColor(c);
+                          }}
+                          className={`h-5 w-5 rounded-full border ${(selected ? selected.fill : penColor) === c ? "border-[#00d9c0] ring-1 ring-[#00d9c0]" : "border-white/25"}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                    <div className="mt-3">
+                      {colorRow(
+                        selected ? "Fill" : "Pen color",
+                        selected ? selected.fill : penColor,
+                        (v) => {
+                          if (selected) updateEl(selected.id, { fill: v });
+                          else setPenColor(v);
+                        },
+                        !!selected,
+                      )}
+                    </div>
+                    {tool === "pen" && (
+                      <div className="mt-3">
+                        {slider("Pen width", penWidth, 1, 60, 0.5, setPenWidth)}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {palette === "text" && (
+                  <div className="absolute bottom-full left-0 mb-2 w-52 space-y-3 rounded-lg border border-white/10 bg-[#101012] p-3 shadow-2xl">
+                    {selected?.type === "text" ? (
+                      <>
+                        <input
+                          value={selected.text ?? ""}
+                          maxLength={60}
+                          aria-label="Text"
+                          onFocus={beginTx}
+                          onBlur={endTx}
+                          onChange={(e) =>
+                            updateEl(selected.id, { text: e.target.value })
+                          }
+                          className="w-full rounded-md bg-[#212325] px-3 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-teal-300/50"
+                        />
+                        {slider(
+                          "Font size",
+                          selected.fontSize ?? 72,
+                          8,
+                          600,
+                          1,
+                          (v) => updateEl(selected.id, { fontSize: v }),
+                        )}
+                        <select
+                          value={selected.fontWeight ?? 800}
+                          aria-label="Font weight"
+                          onChange={(e) =>
+                            updateEl(
+                              selected.id,
+                              { fontWeight: Number(e.target.value) },
+                              true,
+                            )
+                          }
+                          className="w-full rounded-md bg-[#212325] px-3 py-2 text-sm text-white outline-none"
+                        >
+                          {[400, 600, 700, 800, 900].map((w) => (
+                            <option key={w} value={w}>
+                              {w}
+                            </option>
+                          ))}
+                        </select>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs leading-relaxed text-slate-400">
+                          There are no typography styles in your library yet
+                        </p>
+                        <button
+                          className={`${btn} w-full`}
+                          onClick={() => {
+                            armShape("text");
+                            setPalette(null);
+                          }}
+                        >
+                          Add text
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#101012] px-2 py-2 shadow-2xl">
+                  <button
+                    onClick={() =>
+                      setPalette((p) => (p === "color" ? null : "color"))
+                    }
+                    title="Color"
+                    aria-label="Color palette"
+                    aria-expanded={palette === "color"}
+                    className={`grid h-8 w-8 place-items-center rounded-md transition ${palette === "color" ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5 hover:text-white"}`}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 3c3.5 4.2 6 7.6 6 11a6 6 0 1 1-12 0c0-3.4 2.5-6.8 6-11z" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() =>
+                      setPalette((p) => (p === "text" ? null : "text"))
+                    }
+                    title="Typography"
+                    aria-label="Typography"
+                    aria-expanded={palette === "text"}
+                    className={`grid h-8 w-8 place-items-center rounded-md transition ${palette === "text" ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5 hover:text-white"}`}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    >
+                      <path d="M4 5h16M12 5v14" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* FLOATING TOOLBAR (Penpot style, overlapping canvas top) */}
+          <div className="pointer-events-none absolute inset-x-0 top-9 z-40 flex justify-center px-2">
+            <div className="pointer-events-auto relative flex max-w-full items-center gap-0.5 rounded-lg border border-white/10 bg-[#101012] px-1.5 py-1.5 shadow-2xl shadow-black/60">
+              <button
+                className={toolBtn(tool === "select")}
+                onClick={() => {
+                  setTool("select");
+                  setShapeMenu(false);
+                  setBoardMenu(false);
+                }}
+                aria-pressed={tool === "select"}
+                aria-label="Move"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                >
+                  <path d="M5 3l14 8-6.5 1.5L9 19z" />
+                </svg>
+                <span className={tip}>Move (V)</span>
+              </button>
+              <div className="relative shrink-0">
+                <button
+                  className={toolBtn(showGrid || tool === "board" || boardMenu)}
+                  onClick={() => {
+                    setBoardMenu((o) => !o);
+                    setShapeMenu(false);
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={boardMenu}
+                  aria-label="Board or grid"
+                  title="Board (B)"
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+                  </svg>
+                  <span className="absolute bottom-1 right-1 h-0 w-0 border-b-4 border-l-4 border-b-slate-400 border-l-transparent" />
+                  <span className={tip}>Board (B)</span>
+                </button>
+                {boardMenu && (
+                  <div
+                    role="menu"
+                    className="absolute left-1/2 top-full z-50 mt-3 w-48 -translate-x-1/2 overflow-hidden rounded-lg border border-white/10 bg-[#101012] py-1.5 shadow-2xl shadow-black/70"
+                  >
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setTool("board");
+                        setBoardMenu(false);
+                      }}
+                      className={`flex w-full items-center gap-3 px-3.5 py-2 text-left text-sm transition ${
+                        tool === "board"
+                          ? "bg-[#2d3434] font-semibold text-[#00d9c0]"
+                          : "text-slate-200 hover:bg-white/5"
+                      }`}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                      >
+                        <rect x="3" y="3" width="18" height="18" rx="1" />
+                      </svg>
+                      <span className="flex-1">Board</span>
+                      <span className="text-xs opacity-70">B</span>
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setShowGrid((g) => !g);
+                        setBoardMenu(false);
+                      }}
+                      className={`flex w-full items-center gap-3 px-3.5 py-2 text-left text-sm transition ${
+                        showGrid
+                          ? "bg-[#2d3434] font-semibold text-[#00d9c0]"
+                          : "text-slate-200 hover:bg-white/5"
+                      }`}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                      >
+                        <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+                      </svg>
+                      <span className="flex-1">Grid</span>
+                      <span className="text-xs opacity-70">G</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="relative shrink-0">
+                <button
+                  className={toolBtn(shapeMenu || tool === "shape")}
+                  onClick={() => {
+                    setShapeMenu((o) => !o);
+                    setBoardMenu(false);
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={shapeMenu}
+                  aria-label="Shapes"
+                  title={`${lastShapeMeta.label} — click for shape menu`}
+                >
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <rect x="4" y="4" width="16" height="16" rx="1" />
+                  </svg>
+                  <span className="absolute bottom-1 right-1 h-0 w-0 border-b-4 border-l-4 border-b-slate-400 border-l-transparent" />
+                  <span className={tip}>{lastShapeMeta.label}</span>
+                </button>
+                {shapeMenu && (
+                  <div
+                    role="menu"
+                    className="absolute left-1/2 top-full z-50 mt-3 w-60 -translate-x-1/2 overflow-hidden rounded-lg border border-white/10 bg-[#101012] py-1.5 shadow-2xl shadow-black/70"
+                  >
+                    {SHAPES.filter((x) => x.type !== "text").map((sh) => (
+                      <button
+                        key={sh.type}
+                        role="menuitem"
+                        onClick={() => armShape(sh.type)}
+                        className={`flex w-full items-center gap-3 px-3.5 py-2 text-left text-sm transition ${
+                          sh.type === lastShape
+                            ? "bg-[#2d3434] font-semibold text-[#00d9c0]"
+                            : "text-slate-200 hover:bg-white/5"
+                        }`}
+                      >
+                        <span className="w-5 text-center">{sh.glyph}</span>
+                        <span className="flex-1">{sh.label}</span>
+                        {shapeShortcut[sh.type] && (
+                          <span className="text-xs opacity-70">
+                            {shapeShortcut[sh.type]}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                className={toolBtn(tool === "text")}
+                onClick={() => {
+                  setTool("text");
+                  setShapeMenu(false);
+                  setBoardMenu(false);
+                }}
+                aria-pressed={tool === "text"}
+                aria-label="Text"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                >
+                  <path d="M4 5h16M12 5v14" />
+                </svg>
+                <span className={tip}>Text (T)</span>
+              </button>
+              <button
+                className={toolBtn(false)}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Import image"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <circle cx="9" cy="10" r="2" />
+                  <path d="M3 18l5-5 4 4 3-3 6 6" />
+                </svg>
+                <span className={tip}>Image (import)</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif"
+                multiple
+                className="hidden"
+                aria-label="Import image files"
+                onChange={(e) => {
+                  const fs = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  if (fs.length) void importImages(fs);
+                }}
+              />
+              <button
+                className={toolBtn(tool === "pen")}
+                onClick={() => {
+                  setTool("pen");
+                  setShapeMenu(false);
+                  setBoardMenu(false);
+                }}
+                aria-pressed={tool === "pen"}
+                aria-label="Pen"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                >
+                  <path d="M4 20c6-1 4-14 10-15 4-.7 6 3 4 6-1.6 2.4-5 1-6-1" />
+                  <circle
+                    cx="4"
+                    cy="20"
+                    r="1.4"
+                    fill="currentColor"
+                    stroke="none"
+                  />
+                </svg>
+                <span className="absolute bottom-1 right-1 h-0 w-0 border-b-4 border-l-4 border-b-slate-400 border-l-transparent" />
+                <span className={tip}>Curve (Shift+C)</span>
+              </button>
+            </div>
+          </div>
+        </main>
+
+        {/* RIGHT: design / preview / export */}
+        <aside className="order-3 w-full shrink-0 bg-[#18181a] lg:w-75 lg:overflow-y-auto">
+          <div className="px-4 pb-3 pt-4">
+            <div className="flex items-center gap-1">
+              <span className="flex-1" />
+              <div className="relative">
+                <button
+                  onClick={() => setZoomMenu((o) => !o)}
+                  title="Zoom"
+                  aria-haspopup="menu"
+                  aria-expanded={zoomMenu}
+                  className="rounded-md px-1.5 py-1 text-xs tabular-nums text-slate-300 transition hover:bg-white/5 hover:text-white"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                {zoomMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-50 mt-1 w-44 overflow-hidden rounded-lg border border-white/10 bg-[#101012] py-1.5 shadow-2xl shadow-black/70"
+                  >
+                    {[
+                      {
+                        label: "Zoom in",
+                        hint: "+",
+                        fn: () =>
+                          setZoom((z) =>
+                            Math.min(4, Math.round((z + 0.1) * 100) / 100),
+                          ),
+                      },
+                      {
+                        label: "Zoom out",
+                        hint: "−",
+                        fn: () =>
+                          setZoom((z) =>
+                            Math.max(0.1, Math.round((z - 0.1) * 100) / 100),
+                          ),
+                      },
+                      {
+                        label: "Zoom to 100%",
+                        hint: "0",
+                        fn: () => setZoom(1),
+                      },
+                      {
+                        label: "Zoom to fit",
+                        hint: "",
+                        fn: () => setZoom(0.8),
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.label}
+                        role="menuitem"
+                        onClick={() => {
+                          item.fn();
+                          setZoomMenu(false);
+                        }}
+                        className="flex w-full items-center px-3.5 py-2 text-left text-sm text-slate-200 transition hover:bg-white/5"
+                      >
+                        <span className="flex-1">{item.label}</span>
+                        {item.hint && (
+                          <span className="text-xs text-slate-500">
+                            {item.hint}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button
+                onClick={undo}
+                disabled={!past.current.length}
+                title="Undo · Ctrl+Z"
+                aria-label="Undo"
+                className="grid h-7 w-7 place-items-center rounded-md text-slate-300 transition hover:bg-white/5 hover:text-white disabled:opacity-30"
+              >
+                ↩
+              </button>
+              <button
+                onClick={redo}
+                disabled={!future.current.length}
+                title="Redo · Ctrl+Shift+Z"
+                aria-label="Redo"
+                className="grid h-7 w-7 place-items-center rounded-md text-slate-300 transition hover:bg-white/5 hover:text-white disabled:opacity-30"
+              >
+                ↪
+              </button>
+              <button
+                onClick={() => setShowPublish(true)}
+                disabled={
+                  !design.elements.some((e) => e.type !== "image" && !e.hidden)
+                }
+                title="Publish to Community"
+                aria-label="Publish to Community"
+                className="grid h-7 w-7 place-items-center rounded-md text-slate-300 transition hover:bg-white/5 hover:text-[#00d9c0] disabled:opacity-30"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 15V3m0 0L8 7m4-4 4 4" />
+                  <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+                </svg>
+              </button>
+            </div>
+
+            <div
+              className="mt-4 flex rounded-lg bg-black/60 p-1"
+              role="tablist"
+              aria-label="Right panel"
+            >
+              <button
+                role="tab"
+                aria-selected={rightTab === "design"}
+                className={segTab(rightTab === "design")}
+                onClick={() => setRightTab("design")}
+              >
+                Design
+              </button>
+              <button
+                role="tab"
+                aria-selected={rightTab === "preview"}
+                className={segTab(rightTab === "preview")}
+                onClick={() => setRightTab("preview")}
+              >
+                Preview
+              </button>
+              <button
+                role="tab"
+                aria-selected={rightTab === "export"}
+                className={segTab(rightTab === "export")}
+                onClick={() => setRightTab("export")}
+              >
+                Export
+              </button>
+            </div>
+          </div>
+
+          {rightTab === "design" && (
+            <>
+              {!selected && !selectedBoard && (
+                <section className="border-t border-white/5 px-4 py-4">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Canvas background
+                  </h2>
+                  <div className="mt-2 flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2">
+                    <span
+                      className="h-5 w-5 shrink-0 rounded border border-white/25"
+                      style={{
+                        backgroundColor:
+                          design.background === "transparent"
+                            ? CANVAS_BG
+                            : design.background,
+                      }}
+                    />
+                    <input
+                      aria-label="Canvas background hex"
+                      value={(design.background === "transparent"
+                        ? CANVAS_BG
+                        : design.background
+                      )
+                        .replace("#", "")
+                        .toUpperCase()}
+                      placeholder="E8E9EA"
+                      maxLength={6}
+                      onFocus={beginTx}
+                      onBlur={endTx}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/[^0-9a-fA-F]/g, "");
+                        if (v.length === 6)
+                          setDesign({
+                            ...design,
+                            background: `#${v.toLowerCase()}`,
+                          });
+                      }}
+                      className="w-full min-w-0 bg-transparent font-mono text-[13px] uppercase tracking-wide text-slate-100 outline-none placeholder:text-slate-500"
+                    />
+                    <input
+                      type="color"
+                      title="Custom background"
+                      aria-label="Custom background color"
+                      value={
+                        design.background === "transparent"
+                          ? CANVAS_BG
+                          : design.background
+                      }
+                      onFocus={beginTx}
+                      onBlur={endTx}
+                      onChange={(e) =>
+                        setDesign({ ...design, background: e.target.value })
+                      }
+                      className="h-6 w-8 shrink-0 cursor-pointer rounded border border-white/20 bg-transparent"
+                    />
+                  </div>
+                  <h2 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Pixel grid color
+                  </h2>
+                  <div className="mt-2 flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2">
+                    <span className="h-5 w-5 shrink-0 rounded border border-white/25 bg-[#0070e4]" />
+                    <span className="flex-1 font-mono text-[13px] uppercase tracking-wide text-slate-100">
+                      0070E4
                     </span>
-                    <button className="text-xs font-medium text-fuchsia-300 hover:text-fuchsia-200"
-                      onClick={() => { commit(clone(s.design)); setIconName(s.name); setSelectedId(null); }}>Load</button>
-                    <button className="px-2 py-1 text-slate-400 hover:text-rose-300" title="Delete saved design"
-                      onClick={() => persist(saved.filter((x) => x.id !== s.id))}>✕</button>
-                  </li>
-                ))}
-              </ul>
+                    <button
+                      onClick={() => setShowGrid((g) => !g)}
+                      aria-pressed={showGrid}
+                      title="Toggle grid (G)"
+                      className={`rounded px-2 py-0.5 text-[11px] font-bold ${showGrid ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-400 hover:text-white"}`}
+                    >
+                      % 20
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {(selected || selectedBoard) && (
+                <section className="border-t border-white/5 px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 rounded-md bg-[#212325] px-2.5 py-2 text-[13px] text-slate-200">
+                      Normal
+                    </span>
+                    <label
+                      className="flex w-24 cursor-ew-resize touch-none items-center gap-1 rounded-md bg-[#212325] px-2.5 py-2 text-[11px] text-slate-500"
+                      title="Drag to adjust opacity"
+                      onPointerDown={scrub(
+                        Math.round(
+                          (selected?.opacity ?? selectedBoard?.opacity ?? 1) *
+                            100,
+                        ),
+                        0,
+                        100,
+                        (v) => {
+                          if (selected)
+                            updateEl(selected.id, { opacity: v / 100 });
+                          else if (selectedBoard)
+                            updateBoard(selectedBoard.id, { opacity: v / 100 });
+                        },
+                      )}
+                    >
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={5}
+                        aria-label="Opacity percent"
+                        value={Math.round(
+                          (selected?.opacity ?? selectedBoard?.opacity ?? 1) *
+                            100,
+                        )}
+                        onFocus={beginTx}
+                        onBlur={endTx}
+                        onChange={(e) => {
+                          const v =
+                            Math.min(
+                              100,
+                              Math.max(0, Number(e.target.value) || 0),
+                            ) / 100;
+                          if (selected) updateEl(selected.id, { opacity: v });
+                          else if (selectedBoard)
+                            updateBoard(selectedBoard.id, { opacity: v });
+                        }}
+                        className="w-full min-w-0 bg-transparent text-right text-[13px] tabular-nums text-slate-100 outline-none"
+                      />
+                      %
+                    </label>
+                    {selected && (
+                      <button
+                        title={
+                          selected.locked
+                            ? "Unlock layer"
+                            : "Lock layer (trace over it)"
+                        }
+                        aria-label={
+                          selected.locked ? "Unlock layer" : "Lock layer"
+                        }
+                        className={`grid h-9 w-9 shrink-0 place-items-center rounded-md bg-[#212325] text-xs hover:text-white ${selected.locked ? "text-[#00d9c0]" : "text-slate-300"}`}
+                        onClick={() =>
+                          updateEl(
+                            selected.id,
+                            { locked: !selected.locked },
+                            true,
+                          )
+                        }
+                      >
+                        {selected.locked ? "🔒" : "🔓"}
+                      </button>
+                    )}
+                    <button
+                      title="Toggle visibility"
+                      aria-label="Toggle visibility"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-[#212325] text-xs text-slate-300 hover:text-white"
+                      onClick={() => {
+                        if (selected)
+                          updateEl(
+                            selected.id,
+                            { hidden: !selected.hidden },
+                            true,
+                          );
+                        else if (selectedBoard)
+                          updateBoard(
+                            selectedBoard.id,
+                            { hidden: !selectedBoard.hidden },
+                            true,
+                          );
+                      }}
+                    >
+                      👁
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {selectedBoard && (
+                <>
+                  {section(
+                    "layout",
+                    "Layout",
+                    <div className="space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-white">
+                          {selectedBoard.name}
+                        </span>
+                        <button
+                          className={`${btn} px-2.5! py-1.5! text-xs hover:text-rose-300`}
+                          title="Delete board"
+                          aria-label="Delete board"
+                          onClick={() => deleteBoard(selectedBoard.id)}
+                        >
+                          🗑
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {numField("W", selectedBoard.w, 20, 4000, 1, (v) =>
+                          updateBoard(selectedBoard.id, { w: v }),
+                        )}
+                        {numField("H", selectedBoard.h, 20, 4000, 1, (v) =>
+                          updateBoard(selectedBoard.id, { h: v }),
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {numField(
+                          "X",
+                          selectedBoard.x - selectedBoard.w / 2,
+                          -4000,
+                          4000,
+                          1,
+                          (v) =>
+                            updateBoard(selectedBoard.id, {
+                              x: v + selectedBoard.w / 2,
+                            }),
+                        )}
+                        {numField(
+                          "Y",
+                          selectedBoard.y - selectedBoard.h / 2,
+                          -4000,
+                          4000,
+                          1,
+                          (v) =>
+                            updateBoard(selectedBoard.id, {
+                              y: v + selectedBoard.h / 2,
+                            }),
+                        )}
+                      </div>
+                    </div>,
+                  )}
+                  {section(
+                    "fill",
+                    "Fill",
+                    <div>
+                      {colorRow(
+                        "Board fill",
+                        selectedBoard.fill,
+                        (v) => updateBoard(selectedBoard.id, { fill: v }),
+                        true,
+                        (selectedBoard.opacity ?? 1) * 100,
+                        (v) =>
+                          updateBoard(selectedBoard.id, { opacity: v / 100 }),
+                      )}
+                    </div>,
+                  )}
+                  {section(
+                    "export",
+                    "Export",
+                    <div className="grid grid-cols-2 gap-2">
+                      <button className={btn} onClick={exportSvg}>
+                        ⬇ SVG
+                      </button>
+                      <button className={btn} onClick={exportPng}>
+                        ⬇ PNG
+                      </button>
+                    </div>,
+                  )}
+                </>
+              )}
+
+              {selected?.type === "text" &&
+                section(
+                  "typography",
+                  "Typography",
+                  <div className="space-y-3">
+                    <input
+                      value={selected.text ?? ""}
+                      maxLength={60}
+                      aria-label="Text"
+                      onFocus={beginTx}
+                      onBlur={endTx}
+                      onChange={(e) =>
+                        updateEl(selected.id, { text: e.target.value })
+                      }
+                      className="w-full rounded-md bg-[#212325] px-3 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-teal-300/50"
+                    />
+                    <select
+                      value={selected.fontFamily ?? "Source Sans Pro"}
+                      aria-label="Font family"
+                      onChange={(e) =>
+                        updateEl(
+                          selected.id,
+                          { fontFamily: e.target.value },
+                          true,
+                        )
+                      }
+                      className="w-full rounded-md bg-[#212325] px-3 py-2 text-sm text-white outline-none"
+                    >
+                      {FONT_FAMILIES.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-2">
+                      {numField("A", selected.fontSize ?? 32, 8, 600, 1, (v) =>
+                        updateEl(selected.id, { fontSize: v }),
+                      )}
+                      <select
+                        value={selected.fontWeight ?? 400}
+                        aria-label="Font weight"
+                        onChange={(e) =>
+                          updateEl(
+                            selected.id,
+                            { fontWeight: Number(e.target.value) },
+                            true,
+                          )
+                        }
+                        className="rounded-md bg-[#212325] px-2.5 py-2 text-sm text-white outline-none"
+                      >
+                        {[400, 600, 700, 800, 900].map((w) => (
+                          <option key={w} value={w}>
+                            {w}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>,
+                )}
+
+              {selected &&
+                section(
+                  "layout",
+                  "Layout",
+                  <div className="space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-sm font-semibold text-white">
+                        {selected.name}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          className={`${btn} px-2.5! py-1.5! text-xs`}
+                          title="Duplicate"
+                          aria-label="Duplicate"
+                          onClick={() => duplicate(selected.id)}
+                        >
+                          ⧉
+                        </button>
+                        <button
+                          className={`${btn} px-2.5! py-1.5! text-xs`}
+                          title="Bring forward"
+                          aria-label="Bring forward"
+                          onClick={() => reorder(selected.id, 1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          className={`${btn} px-2.5! py-1.5! text-xs`}
+                          title="Send backward"
+                          aria-label="Send backward"
+                          onClick={() => reorder(selected.id, -1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          className={`${btn} px-2.5! py-1.5! text-xs hover:text-rose-300`}
+                          title="Delete"
+                          aria-label="Delete"
+                          onClick={() => deleteElement(selected.id)}
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    </div>
+                    {selected.type !== "path" && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {numField("W", selected.w, 4, 4000, 1, (v) =>
+                          updateEl(selected.id, { w: v }),
+                        )}
+                        {numField("H", selected.h, 4, 4000, 1, (v) =>
+                          updateEl(selected.id, { h: v }),
+                        )}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      {numField(
+                        "X",
+                        selected.x - selected.w / 2,
+                        -4000,
+                        4000,
+                        1,
+                        (v) => updateEl(selected.id, { x: v + selected.w / 2 }),
+                      )}
+                      {numField(
+                        "Y",
+                        selected.y - selected.h / 2,
+                        -4000,
+                        4000,
+                        1,
+                        (v) => updateEl(selected.id, { y: v + selected.h / 2 }),
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {numField("∠", selected.rotation, -180, 180, 1, (v) =>
+                        updateEl(selected.id, { rotation: v }),
+                      )}
+                      {selected.type === "rect" ||
+                      selected.type === "roundedRect"
+                        ? numField("⌒", selected.radius, 0, 400, 1, (v) =>
+                            updateEl(selected.id, { radius: v }),
+                          )
+                        : numField(
+                            "%",
+                            Math.round(selected.opacity * 100),
+                            5,
+                            100,
+                            5,
+                            (v) => updateEl(selected.id, { opacity: v / 100 }),
+                          )}
+                    </div>
+                    <div className="grid grid-cols-6 gap-1" aria-label="Align">
+                      {(
+                        [
+                          ["left", "⇤", "Align left"],
+                          ["center", "⇹", "Align center"],
+                          ["right", "⇥", "Align right"],
+                          ["top", "⤒", "Align top"],
+                          ["middle", "⇕", "Align middle"],
+                          ["bottom", "⤓", "Align bottom"],
+                        ] as const
+                      ).map(([mode, glyph, label]) => (
+                        <button
+                          key={mode}
+                          title={label}
+                          aria-label={label}
+                          onClick={() => alignSelected(mode)}
+                          className="grid h-8 place-items-center rounded-md bg-[#212325] text-sm text-slate-300 transition hover:bg-[#2d3434] hover:text-[#00d9c0]"
+                        >
+                          {glyph}
+                        </button>
+                      ))}
+                    </div>
+                  </div>,
+                )}
+
+              {selected && (
+                <>
+                  {section(
+                    "constraints",
+                    "Constraints",
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={selected.constraintH ?? "left"}
+                          aria-label="Horizontal constraint"
+                          onChange={(e) => {
+                            const v = e.target.value as
+                              | "left"
+                              | "center"
+                              | "right";
+                            updateEl(selected.id, { constraintH: v }, true);
+                            alignSelected(v);
+                          }}
+                          className="rounded-md bg-[#212325] px-2.5 py-2 text-sm capitalize text-white outline-none"
+                        >
+                          {["left", "center", "right"].map((v) => (
+                            <option key={v} value={v}>
+                              {v[0].toUpperCase() + v.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={selected.constraintV ?? "top"}
+                          aria-label="Vertical constraint"
+                          onChange={(e) => {
+                            const v = e.target.value as
+                              | "top"
+                              | "middle"
+                              | "bottom";
+                            updateEl(selected.id, { constraintV: v }, true);
+                            alignSelected(v);
+                          }}
+                          className="rounded-md bg-[#212325] px-2.5 py-2 text-sm capitalize text-white outline-none"
+                        >
+                          {["top", "middle", "bottom"].map((v) => (
+                            <option key={v} value={v}>
+                              {v[0].toUpperCase() + v.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-slate-500">
+                        Anchor inside its board — choosing a side aligns the
+                        element there.
+                      </p>
+                    </div>,
+                  )}
+                  {section(
+                    "fill",
+                    "Fill",
+                    <div>
+                      {colorRow(
+                        "Fill",
+                        selected.fill,
+                        (v) => updateEl(selected.id, { fill: v }),
+                        true,
+                        selected.opacity * 100,
+                        (v) => updateEl(selected.id, { opacity: v / 100 }),
+                      )}
+                    </div>,
+                  )}
+                  {section(
+                    "stroke",
+                    "Stroke",
+                    <div className="space-y-3">
+                      {colorRow(
+                        "Stroke",
+                        selected.stroke,
+                        (v) => updateEl(selected.id, { stroke: v }),
+                        true,
+                        selected.opacity * 100,
+                        (v) => updateEl(selected.id, { opacity: v / 100 }),
+                      )}
+                      {slider(
+                        "Stroke width",
+                        selected.strokeWidth,
+                        0,
+                        80,
+                        0.5,
+                        (v) => updateEl(selected.id, { strokeWidth: v }),
+                      )}
+                    </div>,
+                  )}
+                  {section(
+                    "shadow",
+                    "Shadow",
+                    <div className="space-y-3">
+                      <label className="flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={!!selected.shadow}
+                          aria-label="Enable shadow"
+                          onChange={(e) =>
+                            updateEl(
+                              selected.id,
+                              e.target.checked
+                                ? {
+                                    shadow: true,
+                                    shadowX: selected.shadowX ?? 0,
+                                    shadowY: selected.shadowY ?? 4,
+                                    shadowBlur: selected.shadowBlur ?? 12,
+                                    shadowColor:
+                                      selected.shadowColor ?? "#000000",
+                                    shadowOpacity: selected.shadowOpacity ?? 35,
+                                  }
+                                : { shadow: false },
+                              true,
+                            )
+                          }
+                          className="h-4 w-4 accent-teal-300"
+                        />
+                        Drop shadow
+                      </label>
+                      {selected.shadow && (
+                        <>
+                          {colorRow(
+                            "Shadow",
+                            selected.shadowColor ?? "#000000",
+                            (v) => updateEl(selected.id, { shadowColor: v }),
+                            false,
+                            selected.shadowOpacity ?? 35,
+                            (v) => updateEl(selected.id, { shadowOpacity: v }),
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            {numField(
+                              "X",
+                              selected.shadowX ?? 0,
+                              -100,
+                              100,
+                              1,
+                              (v) => updateEl(selected.id, { shadowX: v }),
+                            )}
+                            {numField(
+                              "Y",
+                              selected.shadowY ?? 4,
+                              -100,
+                              100,
+                              1,
+                              (v) => updateEl(selected.id, { shadowY: v }),
+                            )}
+                          </div>
+                          {slider(
+                            "Shadow blur",
+                            selected.shadowBlur ?? 12,
+                            0,
+                            60,
+                            1,
+                            (v) => updateEl(selected.id, { shadowBlur: v }),
+                          )}
+                        </>
+                      )}
+                    </div>,
+                  )}
+                  {section(
+                    "blur",
+                    "Blur",
+                    <div>
+                      {slider("Blur", selected.blur ?? 0, 0, 20, 0.5, (v) =>
+                        updateEl(selected.id, { blur: v }),
+                      )}
+                    </div>,
+                  )}
+                  {section(
+                    "export",
+                    "Export",
+                    <div className="grid grid-cols-2 gap-2">
+                      <button className={btn} onClick={exportSvg}>
+                        ⬇ SVG
+                      </button>
+                      <button className={btn} onClick={exportPng}>
+                        ⬇ PNG
+                      </button>
+                    </div>,
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {rightTab === "preview" &&
+            section(
+              "preview",
+              "Small-size check",
+              <>
+                <div className="flex items-end gap-5">
+                  {[16, 24, 32, 48].map((s) => (
+                    <span
+                      key={s}
+                      className="flex flex-col items-center gap-1.5"
+                    >
+                      <span
+                        className={`block overflow-hidden rounded ${checker}`}
+                        style={{ width: s, height: s }}
+                        dangerouslySetInnerHTML={{
+                          __html: previewSvg.replace(
+                            'width="96" height="96"',
+                            `width="${s}" height="${s}"`,
+                          ),
+                        }}
+                      />
+                      <span className="text-[10px] text-slate-500">{s}px</span>
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-6">
+                  {secHeader("templates", "Templates")}
+                </div>
+                {collapse(
+                  "templates",
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {TEMPLATES.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => loadTemplate(t.design)}
+                        title={t.label}
+                        className="group rounded-lg bg-[#212325] p-1.5 transition hover:ring-1 hover:ring-teal-300/60"
+                      >
+                        <span
+                          className={`block aspect-square w-full overflow-hidden rounded ${checker}`}
+                          dangerouslySetInnerHTML={{
+                            __html: designToSvg(t.design, 64),
+                          }}
+                        />
+                        <span className="mt-1 block truncate text-[10px] font-medium text-slate-400 group-hover:text-white">
+                          {t.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>,
+                )}
+              </>,
             )}
-          </section>
-        </div>
+
+          {rightTab === "export" &&
+            section(
+              "exportSave",
+              "Export & save",
+              <>
+                <label className="block text-xs font-medium text-slate-400">
+                  Icon name
+                  <input
+                    value={iconName}
+                    onChange={(e) => setIconName(e.target.value)}
+                    placeholder="my-icon"
+                    className="mt-1 w-full rounded-md bg-[#212325] px-3 py-2 text-sm text-white outline-none focus:ring-1 focus:ring-teal-300/50"
+                  />
+                </label>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    className={`${btn} border-teal-300/40! bg-teal-300/15! font-semibold text-white`}
+                    onClick={exportSvg}
+                  >
+                    ⬇ SVG
+                  </button>
+                  <button
+                    className={`${btn} border-teal-300/30! bg-teal-300/10! font-semibold text-white`}
+                    onClick={exportPng}
+                  >
+                    ⬇ PNG 512
+                  </button>
+                  <button
+                    className={btn}
+                    onClick={async () =>
+                      flash(
+                        (await copyText(normalizedToSvg(exportDesign())))
+                          ? "SVG code copied"
+                          : "Copy failed",
+                      )
+                    }
+                  >
+                    Copy SVG
+                  </button>
+                  <button
+                    className={btn}
+                    onClick={async () =>
+                      flash(
+                        (await copyText(
+                          normalizedToJsx(
+                            exportDesign(),
+                            toComponentName(iconName),
+                          ),
+                        ))
+                          ? "React component copied"
+                          : "Copy failed",
+                      )
+                    }
+                  >
+                    Copy JSX
+                  </button>
+                </div>
+                <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-sm text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={includeImages}
+                    aria-label="Include imported images in export"
+                    onChange={(e) => setIncludeImages(e.target.checked)}
+                    className="h-4 w-4 accent-teal-300"
+                  />
+                  Include imported images
+                </label>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  Off = imported images are tracing references only and stay out
+                  of the exported icon.
+                </p>
+                <button className={`${btn} mt-2 w-full`} onClick={saveDesign}>
+                  💾 Save design (this browser)
+                </button>
+                <button
+                  className="mt-2 w-full rounded-md bg-[#00d9c0] px-4 py-2.5 text-sm font-bold text-[#06231e] transition hover:bg-teal-300 disabled:opacity-50"
+                  disabled={
+                    !design.elements.some(
+                      (e) => e.type !== "image" && !e.hidden,
+                    )
+                  }
+                  onClick={() => setShowPublish(true)}
+                >
+                  🌍 Publish to Community
+                </button>
+                <button
+                  className={`${btn} mt-2 w-full hover:text-rose-300`}
+                  onClick={clearCanvas}
+                >
+                  🗑 Clear canvas
+                </button>
+              </>,
+            )}
+        </aside>
       </div>
       {showPublish && (
         <PublishDialog
-          design={clone(design)}
+          design={publishDesign()}
           defaultTitle={iconName}
           returnTo="/create"
           onClose={() => setShowPublish(false)}

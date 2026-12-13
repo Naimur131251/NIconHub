@@ -1,6 +1,6 @@
 export type ShapeType =
   | "circle" | "ellipse" | "rect" | "roundedRect" | "triangle" | "line"
-  | "star" | "heart" | "hexagon" | "diamond" | "arrow" | "text" | "path";
+  | "star" | "heart" | "hexagon" | "diamond" | "arrow" | "text" | "path" | "image";
 
 export interface IconElement {
   id: string;
@@ -20,6 +20,8 @@ export interface IconElement {
   fontSize?: number;
   fontWeight?: number;
   points?: { x: number; y: number }[]; // path points relative to center
+  src?: string; // image element: data URL (imported reference)
+  locked?: boolean; // locked layers ignore canvas clicks/drag (tracing)
   hidden?: boolean;
 }
 
@@ -40,7 +42,7 @@ export function makeElement(type: ShapeType, patch: Partial<IconElement> = {}): 
   const names: Record<ShapeType, string> = {
     circle: "Circle", ellipse: "Ellipse", rect: "Rectangle", roundedRect: "Rounded rectangle",
     triangle: "Triangle", line: "Line", star: "Star", heart: "Heart",
-    hexagon: "Hexagon", diamond: "Diamond", arrow: "Arrow", text: "Text", path: "Drawing",
+    hexagon: "Hexagon", diamond: "Diamond", arrow: "Arrow", text: "Text", path: "Drawing", image: "Image",
   };
   const el: IconElement = { ...BASE, id: uid(), type, name: names[type], ...patch };
   if (type === "ellipse") el.h = patch.h ?? 38;
@@ -106,6 +108,8 @@ export function elementInnerSvg(el: IconElement): string {
       return `<polygon points="${polygonPoints(el, [[-0.5, -0.18], [0.12, -0.18], [0.12, -0.5], [0.5, 0], [0.12, 0.5], [0.12, 0.18], [-0.5, 0.18]])}" ${paint}/>`;
     case "text":
       return `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-size="${el.fontSize ?? 52}" font-weight="${el.fontWeight ?? 800}" fill="${el.fill}" stroke="${el.stroke}" stroke-width="${el.stroke === "none" ? 0 : el.strokeWidth}">${esc(el.text ?? "")}</text>`;
+    case "image":
+      return `<image href="${esc(el.src ?? "")}" x="${-w2}" y="${-h2}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
     case "path": {
       const pts = (el.points ?? []).map((p) => `${r(p.x)},${r(p.y)}`).join(" ");
       return `<polyline points="${pts}" fill="${el.fill}" stroke="${el.stroke}" stroke-width="${el.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>`;
