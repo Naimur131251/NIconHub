@@ -693,6 +693,20 @@ export default function IconCreator() {
   const [saved, setSaved] = useState<SavedDesign[]>([]);
   const [notice, setNotice] = useState("");
   const [showPublish, setShowPublish] = useState(false);
+  // In-app dialog (never browser dialogs)
+  const [dialog, setDialog] = useState<{
+    title: string;
+    message?: string;
+    inputLabel?: string;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: (value: string) => void;
+  } | null>(null);
+  const [dialogValue, setDialogValue] = useState("");
+  const openDialog = (d: NonNullable<typeof dialog>, initial = "") => {
+    setDialogValue(initial);
+    setDialog(d);
+  };
   const [zoom, setZoom] = useState(1);
   const [shapeMenu, setShapeMenu] = useState(false);
   const [boardMenu, setBoardMenu] = useState(false);
@@ -1048,11 +1062,20 @@ export default function IconCreator() {
     commit({ ...design, elements: els });
   };
   const renameLayer = (id: string, current: string) => {
-    const name = window.prompt("Layer name", current);
-    if (!name?.trim()) return;
-    if (boards.some((b) => b.id === id))
-      updateBoard(id, { name: name.trim() }, true);
-    else updateEl(id, { name: name.trim() }, true);
+    openDialog(
+      {
+        title: "Rename layer",
+        inputLabel: "Layer name",
+        confirmLabel: "Rename",
+        onConfirm: (name) => {
+          if (!name.trim()) return;
+          if (boards.some((b) => b.id === id))
+            updateBoard(id, { name: name.trim() }, true);
+          else updateEl(id, { name: name.trim() }, true);
+        },
+      },
+      current,
+    );
   };
   /** Penpot LAYOUT align: align selected element inside its board (or page bbox). */
   const alignSelected = (
@@ -1611,14 +1634,22 @@ export default function IconCreator() {
     centerContent(ld);
   };
   const clearCanvas = () => {
-    if (!window.confirm("Clear the whole canvas?")) return;
-    commit({
-      elements: [],
-      background: design.background,
-      boards: [],
-      canvasV2: true,
+    openDialog({
+      title: "Clear canvas",
+      message:
+        "Clear the whole canvas? All boards and elements will be removed.",
+      confirmLabel: "Clear",
+      danger: true,
+      onConfirm: () => {
+        commit({
+          elements: [],
+          background: design.background,
+          boards: [],
+          canvasV2: true,
+        });
+        setSelectedId(null);
+      },
     });
-    setSelectedId(null);
   };
   const remix = () => {
     const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
@@ -2360,10 +2391,18 @@ export default function IconCreator() {
                     {[
                       {
                         label: "Rename",
-                        fn: () => {
-                          const n = window.prompt("Design name", iconName);
-                          if (n?.trim()) setIconName(n.trim());
-                        },
+                        fn: () =>
+                          openDialog(
+                            {
+                              title: "Rename design",
+                              inputLabel: "Design name",
+                              confirmLabel: "Rename",
+                              onConfirm: (n) => {
+                                if (n.trim()) setIconName(n.trim());
+                              },
+                            },
+                            iconName,
+                          ),
                       },
                       { label: "Save design", fn: saveDesign },
                       { label: "Export SVG", fn: exportSvg },
@@ -4583,6 +4622,78 @@ export default function IconCreator() {
             )}
         </aside>
       </div>
+      {dialog && (
+        <div
+          className="fixed inset-0 z-70 grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
+          role="presentation"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) setDialog(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={dialog.title}
+            className="w-full max-w-sm rounded-xl border border-white/10 bg-[#1e1e21] p-5 shadow-2xl shadow-black/70"
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setDialog(null);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                const fn = dialog.onConfirm;
+                setDialog(null);
+                fn(dialogValue);
+              }
+            }}
+          >
+            <h2 className="text-[15px] font-bold text-white">{dialog.title}</h2>
+            {dialog.message && (
+              <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                {dialog.message}
+              </p>
+            )}
+            {dialog.inputLabel && (
+              <label className="mt-4 block">
+                <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  {dialog.inputLabel}
+                </span>
+                <input
+                  autoFocus
+                  value={dialogValue}
+                  onChange={(e) => setDialogValue(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  className="w-full rounded-lg border border-white/10 bg-[#121214] px-3 py-2 text-sm text-white outline-none transition focus:border-[#00d9c0]/70"
+                />
+              </label>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                onClick={() => setDialog(null)}
+                className="rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                autoFocus={!dialog.inputLabel}
+                onClick={() => {
+                  const fn = dialog.onConfirm;
+                  setDialog(null);
+                  fn(dialogValue);
+                }}
+                className={`rounded-lg px-4 py-2 text-sm font-bold transition ${
+                  dialog.danger
+                    ? "bg-rose-500 text-white hover:bg-rose-400"
+                    : "bg-[#00d9c0] text-[#06231e] hover:bg-[#2ee6cf]"
+                }`}
+              >
+                {dialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showPublish && (
         <PublishDialog
           design={publishDesign()}
