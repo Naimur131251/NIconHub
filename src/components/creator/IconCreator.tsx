@@ -454,20 +454,44 @@ function ColorPickerButton({
   } | null>(null);
   const hsv = hsvState ?? hexToHsv(value);
   const rootRef = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLSpanElement>(null);
   const dragging = useRef(false);
+  // Fixed-position popover: the collapsible sections / side panel have
+  // overflow-hidden, which clipped an absolutely-positioned picker to a
+  // thin bar. Position from the swatch rect, flip up near the bottom.
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const placePicker = () => {
+    const r = rootRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const W = 208,
+      H = 232;
+    const left = Math.min(Math.max(8, r.left), window.innerWidth - W - 8);
+    const top =
+      r.bottom + 8 + H <= window.innerHeight
+        ? r.bottom + 8
+        : Math.max(8, r.top - H - 8);
+    setPos({ left, top });
+  };
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (!rootRef.current?.contains(t) && !popRef.current?.contains(t))
+        setOpen(false);
     };
+    const onScrollResize = () => placePicker();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("pointerdown", onDoc, true);
     document.addEventListener("keydown", onKey, true);
+    window.addEventListener("resize", onScrollResize);
+    document.addEventListener("scroll", onScrollResize, true);
     return () => {
       document.removeEventListener("pointerdown", onDoc, true);
       document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("resize", onScrollResize);
+      document.removeEventListener("scroll", onScrollResize, true);
     };
   }, [open]);
   const pickFromGradient = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -491,6 +515,7 @@ function ColorPickerButton({
         onPointerDown={(e) => e.stopPropagation()}
         onClick={() => {
           setHsv(null);
+          if (!open) placePicker();
           setOpen((o) => !o);
         }}
         className={
@@ -499,9 +524,11 @@ function ColorPickerButton({
         }
         style={{ backgroundColor: swatch }}
       />
-      {open && (
+      {open && pos && (
         <span
-          className="absolute bottom-full left-0 z-50 mb-2 block w-52 rounded-lg border border-white/10 bg-[#101012] p-3 shadow-2xl"
+          ref={popRef}
+          className="fixed z-50 block w-52 rounded-lg border border-white/10 bg-[#101012] p-3 shadow-2xl"
+          style={{ left: pos.left, top: pos.top }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div
@@ -1208,8 +1235,9 @@ export default function IconCreator() {
   };
 
   const onCanvasDown = (e: React.PointerEvent) => {
-    if (spaceDown || e.button === 1) return;
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    if (spaceDown || e.button !== 0) return;
+    if (tool !== "select") e.preventDefault();
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     const p = toCanvas(e);
     if (tool === "pen") {
       draftPathRef.current = [p];
@@ -1499,7 +1527,16 @@ export default function IconCreator() {
   };
 
   const startDrag = (e: React.PointerEvent, el: CanvasElement) => {
-    if (tool !== "select" || spaceDown || el.locked) return;
+    // Draw tool armed: pointerdown anywhere (incl. on an element) starts
+    // drawing — never select/move/deselect.
+    if (tool !== "select") {
+      if (!spaceDown) {
+        e.stopPropagation();
+        onCanvasDown(e);
+      }
+      return;
+    }
+    if (spaceDown || el.locked) return;
     e.stopPropagation();
     // Capture on the <svg> (stable node): capturing the element itself can
     // lose the pointer when it re-renders mid fast-drag.
@@ -1518,7 +1555,14 @@ export default function IconCreator() {
     };
   };
   const startBoardDrag = (e: React.PointerEvent, b: Board) => {
-    if (tool !== "select" || spaceDown) return;
+    if (tool !== "select") {
+      if (!spaceDown) {
+        e.stopPropagation();
+        onCanvasDown(e);
+      }
+      return;
+    }
+    if (spaceDown) return;
     e.stopPropagation();
     svgRef.current?.setPointerCapture?.(e.pointerId);
     setSelectedId(b.id);
@@ -1539,7 +1583,14 @@ export default function IconCreator() {
   };
 
   const startResize = (e: React.PointerEvent, sx: number, sy: number) => {
-    if (!selBox || tool !== "select") return;
+    if (tool !== "select") {
+      if (!spaceDown) {
+        e.stopPropagation();
+        onCanvasDown(e);
+      }
+      return;
+    }
+    if (!selBox) return;
     e.stopPropagation();
     svgRef.current?.setPointerCapture?.(e.pointerId);
     resize.current = {
@@ -2175,7 +2226,9 @@ export default function IconCreator() {
         setSelectedId(el.id);
         setEditingTextId(el.id);
       }}
-      className={tool === "select" && !el.locked ? "cursor-move" : ""}
+      className={
+        tool !== "select" ? "cursor-crosshair" : !el.locked ? "cursor-move" : ""
+      }
       style={{
         ...(elementFilter(el) ? { filter: elementFilter(el) } : {}),
         ...(el.locked ? { pointerEvents: "none" as const } : {}),
@@ -2808,7 +2861,7 @@ export default function IconCreator() {
             {/* blank light canvas, rounded corners against the dark chrome */}
             <div
               ref={canvasWrapRef}
-              className={`relative min-h-110 flex-1 overflow-hidden rounded-[10px] ${spaceDown ? "cursor-grab" : ""}`}
+              className={`relative min-h-110 flex-1 overflow-hidden rounded-[10px] ${spaceDown ? "cursor-grab" : tool !== "select" ? "cursor-crosshair" : ""}`}
               style={{
                 backgroundColor:
                   design.background === "transparent"
@@ -2955,7 +3008,11 @@ export default function IconCreator() {
                           fillOpacity={b.fillOpacity ?? 1}
                           stroke="rgba(0,0,0,0.12)"
                           strokeWidth={1 / zoom}
-                          className={tool === "select" ? "cursor-move" : ""}
+                          className={
+                            tool === "select"
+                              ? "cursor-move"
+                              : "cursor-crosshair"
+                          }
                           onPointerDown={(e) => startBoardDrag(e, b)}
                         />
                       </g>
@@ -3127,13 +3184,15 @@ export default function IconCreator() {
                           stroke="#00c9ae"
                           strokeWidth={1.2 / zoom}
                           className={
-                            sx === 0
-                              ? "cursor-ns-resize"
-                              : sy === 0
-                                ? "cursor-ew-resize"
-                                : sx * sy > 0
-                                  ? "cursor-nwse-resize"
-                                  : "cursor-nesw-resize"
+                            tool !== "select"
+                              ? "cursor-crosshair"
+                              : sx === 0
+                                ? "cursor-ns-resize"
+                                : sy === 0
+                                  ? "cursor-ew-resize"
+                                  : sx * sy > 0
+                                    ? "cursor-nwse-resize"
+                                    : "cursor-nesw-resize"
                           }
                           onPointerDown={(e) => startResize(e, sx, sy)}
                         />
