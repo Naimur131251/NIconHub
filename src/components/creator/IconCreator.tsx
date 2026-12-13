@@ -57,6 +57,7 @@ interface Board {
   w: number;
   h: number;
   fill: string;
+  fillOpacity?: number; // board fill only, separate from board opacity
   hidden?: boolean;
   opacity?: number;
 }
@@ -166,6 +167,7 @@ function normalize(d: LocalDesign, selectedBoardId?: string | null): Design {
       sy = 100 / b.h;
     return {
       background: b.fill,
+      backgroundOpacity: b.fillOpacity ?? 1,
       elements: els
         .filter((e) => e.boardId === b.id)
         .map((e) => ({
@@ -294,6 +296,347 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** Parse "#FF8800" / "FF8800" / "F80" / "#f80" -> "#ff8800", else null. */
+function parseHexColor(raw: string): string | null {
+  const v = raw.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(v))
+    return `#${v
+      .split("")
+      .map((c) => c + c)
+      .join("")
+      .toLowerCase()}`;
+  if (/^[0-9a-fA-F]{6}$/.test(v)) return `#${v.toLowerCase()}`;
+  return null;
+}
+
+/**
+ * Hex field with local text state while typing (a purely controlled input
+ * resets mid-typing because intermediate values don't parse). Applies a
+ * valid 3/6-digit hex (with or without #) on Enter or blur; invalid text
+ * reverts on blur, Escape reverts immediately.
+ */
+function HexInput({
+  value,
+  placeholder,
+  ariaLabel,
+  onApply,
+  beginTx,
+  endTx,
+  className,
+}: {
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  onApply: (hex: string) => void;
+  beginTx: () => void;
+  endTx: () => void;
+  className: string;
+}) {
+  const shown =
+    value === "none" || value === "transparent"
+      ? ""
+      : value.replace("#", "").toUpperCase();
+  const [text, setText] = useState(shown);
+  const [focused, setFocused] = useState(false);
+  const apply = (raw: string) => {
+    const parsed = parseHexColor(raw);
+    if (parsed && parsed !== value.toLowerCase()) onApply(parsed);
+    return parsed;
+  };
+  return (
+    <input
+      aria-label={ariaLabel}
+      value={focused ? text : shown}
+      placeholder={placeholder}
+      maxLength={7}
+      spellCheck={false}
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="characters"
+      onFocus={(e) => {
+        setText(shown);
+        setFocused(true);
+        beginTx();
+        e.currentTarget.select();
+      }}
+      onChange={(e) =>
+        setText(e.target.value.replace(/[^0-9a-fA-F#]/g, "").slice(0, 7))
+      }
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          apply(text);
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          setText(shown);
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        if (!apply(text)) setText(shown);
+        endTx();
+      }}
+      className={className}
+    />
+  );
+}
+
+function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const parsed = parseHexColor(hex) ?? "#ffffff";
+  const n = parseInt(parsed.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255,
+    g = ((n >> 8) & 255) / 255,
+    b = (n & 255) / 255;
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b),
+    d = max - min;
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h, s: max ? d / max : 0, v: max };
+}
+function hsvToHex(h: number, s: number, v: number): string {
+  const c = v * s,
+    x = c * (1 - Math.abs(((h / 60) % 2) - 1)),
+    m = v - c;
+  const [r, g, b] =
+    h < 60
+      ? [c, x, 0]
+      : h < 120
+        ? [x, c, 0]
+        : h < 180
+          ? [0, c, x]
+          : h < 240
+            ? [0, x, c]
+            : h < 300
+              ? [x, 0, c]
+              : [c, 0, x];
+  const to = (n: number) =>
+    Math.round((n + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${to(r)}${to(g)}${to(b)}`;
+}
+
+/**
+ * Swatch button + custom picker popover (saturation/value gradient + hue
+ * slider + presets). Replaces the native <input type="color">, whose OS
+ * picker could close on interaction and drop the element selection.
+ * Pointer events inside the popover never reach the canvas.
+ */
+function ColorPickerButton({
+  value,
+  label,
+  onChange,
+  beginTx,
+  endTx,
+  className,
+}: {
+  value: string;
+  label: string;
+  onChange: (hex: string) => void;
+  beginTx: () => void;
+  endTx: () => void;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [hsvState, setHsv] = useState<{
+    h: number;
+    s: number;
+    v: number;
+  } | null>(null);
+  const hsv = hsvState ?? hexToHsv(value);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDoc, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDoc, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  const pickFromGradient = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const s = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+    const v =
+      1 - Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+    const next = { ...hsv, s, v };
+    setHsv(next);
+    onChange(hsvToHex(next.h, next.s, next.v));
+  };
+  const swatch =
+    value === "none" || value === "transparent" ? "#ffffff" : value;
+  return (
+    <span ref={rootRef} className="relative shrink-0">
+      <button
+        type="button"
+        title={`${label} color`}
+        aria-label={`${label} color`}
+        aria-expanded={open}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => {
+          setHsv(null);
+          setOpen((o) => !o);
+        }}
+        className={
+          className ??
+          "block h-5 w-5 cursor-pointer rounded border border-white/25"
+        }
+        style={{ backgroundColor: swatch }}
+      />
+      {open && (
+        <span
+          className="absolute bottom-full left-0 z-50 mb-2 block w-52 rounded-lg border border-white/10 bg-[#101012] p-3 shadow-2xl"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div
+            role="slider"
+            aria-label={`${label} saturation and brightness`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(hsv.v * 100)}
+            aria-valuetext={hsvToHex(hsv.h, hsv.s, hsv.v)}
+            className="relative h-32 w-full cursor-crosshair touch-none rounded-md"
+            style={{
+              background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, ${hsvToHex(hsv.h, 1, 1)})`,
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              dragging.current = true;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              beginTx();
+              pickFromGradient(e);
+            }}
+            onPointerMove={(e) => {
+              if (dragging.current) pickFromGradient(e);
+            }}
+            onPointerUp={() => {
+              dragging.current = false;
+              endTx();
+            }}
+            onPointerCancel={() => {
+              dragging.current = false;
+              endTx();
+            }}
+          >
+            <span
+              className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow"
+              style={{
+                left: `${hsv.s * 100}%`,
+                top: `${(1 - hsv.v) * 100}%`,
+                backgroundColor: hsvToHex(hsv.h, hsv.s, hsv.v),
+              }}
+            />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={360}
+            step={1}
+            value={Math.round(hsv.h)}
+            aria-label={`${label} hue`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              beginTx();
+            }}
+            onPointerUp={endTx}
+            onChange={(e) => {
+              const next = { ...hsv, h: Number(e.target.value) };
+              setHsv(next);
+              onChange(hsvToHex(next.h, next.s, next.v));
+            }}
+            className="mt-3 w-full cursor-ew-resize accent-teal-300"
+            style={{
+              background:
+                "linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)",
+              height: 12,
+              borderRadius: 6,
+              appearance: "none",
+            }}
+          />
+          <span className="mt-3 grid grid-cols-7 gap-1.5">
+            {PRESETS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                title={c}
+                aria-label={`Color ${c}`}
+                onClick={() => {
+                  beginTx();
+                  onChange(c);
+                  setHsv(hexToHsv(c));
+                  setTimeout(endTx, 0);
+                }}
+                className={`h-5 w-5 rounded-full border ${value === c ? "border-[#00d9c0] ring-1 ring-[#00d9c0]" : "border-white/25"}`}
+                style={{ backgroundColor: c }}
+              />
+            ))}
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** SVG lock: open shackle + gray when unlocked, closed + teal when locked. */
+function LockIcon({ locked }: { locked: boolean }) {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+      className={locked ? "text-[#00d9c0]" : ""}
+    >
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      {locked ? (
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      ) : (
+        <path d="M8 11V7a4 4 0 0 1 7.8-1.3" />
+      )}
+    </svg>
+  );
+}
+function EyeIcon({ hidden }: { hidden: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+      {hidden && <path d="M3 3l18 18" />}
+    </svg>
+  );
+}
+
 export default function IconCreator() {
   const [design, setDesign] = useState<LocalDesign>({
     elements: [],
@@ -375,6 +718,7 @@ export default function IconCreator() {
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{
     id: string;
+    pointerId: number;
     startX: number;
     startY: number;
     origX: number;
@@ -385,6 +729,7 @@ export default function IconCreator() {
   } | null>(null);
   const resize = useRef<{
     id: string;
+    pointerId: number;
     sx: number;
     sy: number;
     orig: { x: number; y: number; w: number; h: number };
@@ -397,7 +742,12 @@ export default function IconCreator() {
     camX: number;
     camY: number;
   } | null>(null);
-  const draw = useRef<{ startX: number; startY: number } | null>(null);
+  const draw = useRef<{
+    startX: number;
+    startY: number;
+    pointerId: number;
+  } | null>(null);
+  const draftPathRef = useRef<{ x: number; y: number }[] | null>(null);
   const txBefore = useRef<LocalDesign | null>(null);
 
   const boards = design.boards ?? [];
@@ -534,6 +884,8 @@ export default function IconCreator() {
         setTool("select");
         setDrawPreview(null);
         draw.current = null;
+        draftPathRef.current = null;
+        setDraftPath(null);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -860,11 +1212,12 @@ export default function IconCreator() {
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = toCanvas(e);
     if (tool === "pen") {
+      draftPathRef.current = [p];
       setDraftPath([p]);
       return;
     }
     if (tool === "shape" || tool === "board" || tool === "text") {
-      draw.current = { startX: p.x, startY: p.y };
+      draw.current = { startX: p.x, startY: p.y, pointerId: e.pointerId };
       setDrawPreview({ x: p.x, y: p.y, w: 0, h: 0 });
       setSelectedId(null);
       return;
@@ -872,89 +1225,82 @@ export default function IconCreator() {
     if (e.target === svgRef.current || (e.target as HTMLElement).dataset?.bg)
       setSelectedId(null);
   };
-  const onCanvasMove = (e: React.PointerEvent) => {
-    if (tool === "pen" && draftPath) {
-      const p = toCanvas(e);
-      const last = draftPath[draftPath.length - 1];
-      if (Math.hypot(p.x - last.x, p.y - last.y) > 3 / zoom)
-        setDraftPath([...draftPath, p]);
-      return;
+  /** Box from drag start to a canvas point (absolute, never incremental). */
+  const drawBoxFrom = (p: { x: number; y: number }, shiftKey: boolean) => {
+    const d0 = draw.current!;
+    let w = Math.abs(p.x - d0.startX);
+    let h = Math.abs(p.y - d0.startY);
+    if (shiftKey && tool !== "text") {
+      const m = Math.max(w, h);
+      w = m;
+      h = m;
     }
-    if (draw.current) {
-      const p = toCanvas(e);
-      let w = Math.abs(p.x - draw.current.startX);
-      let h = Math.abs(p.y - draw.current.startY);
-      if (e.shiftKey && tool !== "text") {
-        const m = Math.max(w, h);
-        w = m;
-        h = m;
-      }
-      const cx =
-        draw.current.startX + (p.x >= draw.current.startX ? w / 2 : -w / 2);
-      const cy =
-        draw.current.startY + (p.y >= draw.current.startY ? h / 2 : -h / 2);
-      setDrawPreview({ x: cx, y: cy, w, h });
-      return;
-    }
+    return {
+      x: d0.startX + (p.x >= d0.startX ? w / 2 : -w / 2),
+      y: d0.startY + (p.y >= d0.startY ? h / 2 : -h / 2),
+      w,
+      h,
+    };
+  };
+  const applyResizeAt = (p: { x: number; y: number }) => {
     const rz = resize.current;
-    if (rz) {
-      const p = toCanvas(e);
-      const o = rz.orig;
-      const { xs, ys } = snapTargets(rz.id);
-      let gx: number | null = null,
-        gy: number | null = null;
-      let px = p.x,
-        py = p.y;
-      if (rz.sx !== 0)
-        for (const t of xs)
-          if (Math.abs(px - t) < SNAP) {
-            px = t;
-            gx = t;
+    if (!rz) return;
+    const o = rz.orig;
+    const { xs, ys } = snapTargets(rz.id);
+    let gx: number | null = null,
+      gy: number | null = null;
+    let px = p.x,
+      py = p.y;
+    if (rz.sx !== 0)
+      for (const t of xs)
+        if (Math.abs(px - t) < SNAP) {
+          px = t;
+          gx = t;
+        }
+    if (rz.sy !== 0)
+      for (const t of ys)
+        if (Math.abs(py - t) < SNAP) {
+          py = t;
+          gy = t;
+        }
+    setGuides({ x: gx, y: gy });
+    const anchorX = o.x - (rz.sx * o.w) / 2;
+    const anchorY = o.y - (rz.sy * o.h) / 2;
+    const w = rz.sx === 0 ? o.w : Math.max(8, Math.abs(px - anchorX));
+    const h = rz.sy === 0 ? o.h : Math.max(8, Math.abs(py - anchorY));
+    const dirX = rz.sx === 0 ? 0 : px >= anchorX ? 1 : -1;
+    const dirY = rz.sy === 0 ? 0 : py >= anchorY ? 1 : -1;
+    if (w !== o.w || h !== o.h) rz.moved = true;
+    const box = {
+      w: Math.round(w),
+      h: Math.round(h),
+      x: rz.sx === 0 ? o.x : Math.round(anchorX + (dirX * w) / 2),
+      y: rz.sy === 0 ? o.y : Math.round(anchorY + (dirY * h) / 2),
+    };
+    setDesign((cur) =>
+      (cur.boards ?? []).some((b) => b.id === rz.id)
+        ? {
+            ...cur,
+            boards: (cur.boards ?? []).map((b) =>
+              b.id === rz.id ? { ...b, ...box } : b,
+            ),
           }
-      if (rz.sy !== 0)
-        for (const t of ys)
-          if (Math.abs(py - t) < SNAP) {
-            py = t;
-            gy = t;
-          }
-      setGuides({ x: gx, y: gy });
-      const anchorX = o.x - (rz.sx * o.w) / 2;
-      const anchorY = o.y - (rz.sy * o.h) / 2;
-      const w = rz.sx === 0 ? o.w : Math.max(8, Math.abs(px - anchorX));
-      const h = rz.sy === 0 ? o.h : Math.max(8, Math.abs(py - anchorY));
-      const dirX = rz.sx === 0 ? 0 : px >= anchorX ? 1 : -1;
-      const dirY = rz.sy === 0 ? 0 : py >= anchorY ? 1 : -1;
-      rz.moved = true;
-      const box = {
-        w: Math.round(w),
-        h: Math.round(h),
-        x: rz.sx === 0 ? o.x : Math.round(anchorX + (dirX * w) / 2),
-        y: rz.sy === 0 ? o.y : Math.round(anchorY + (dirY * h) / 2),
-      };
-      setDesign((cur) =>
-        (cur.boards ?? []).some((b) => b.id === rz.id)
-          ? {
-              ...cur,
-              boards: (cur.boards ?? []).map((b) =>
-                b.id === rz.id ? { ...b, ...box } : b,
-              ),
-            }
-          : {
-              ...cur,
-              elements: cur.elements.map((el) =>
-                el.id === rz.id ? { ...el, ...box } : el,
-              ),
-            },
-      );
-      return;
-    }
+        : {
+            ...cur,
+            elements: cur.elements.map((el) =>
+              el.id === rz.id ? { ...el, ...box } : el,
+            ),
+          },
+    );
+  };
+  const applyDragAt = (p: { x: number; y: number }) => {
     const d = drag.current;
     if (!d) return;
-    const p = toCanvas(e);
     const box0 =
       boards.find((b) => b.id === d.id) ??
       design.elements.find((el) => el.id === d.id);
     if (!box0) return;
+    // Absolute from drag start: skipped/coalesced moves can't accumulate error.
     const snapped = snapMove(
       d.id,
       box0,
@@ -962,9 +1308,9 @@ export default function IconCreator() {
       d.origY + (p.y - d.startY),
     );
     setGuides({ x: snapped.gx, y: snapped.gy });
-    d.moved = true;
     const dx = Math.round(snapped.x) - d.origX,
       dy = Math.round(snapped.y) - d.origY;
+    if (dx !== 0 || dy !== 0) d.moved = true;
     setDesign((cur) => {
       if ((cur.boards ?? []).some((b) => b.id === d.id)) {
         return {
@@ -986,13 +1332,69 @@ export default function IconCreator() {
       };
     });
   };
+  const appendPenPoints = (pts: { x: number; y: number }[]) => {
+    const cur = draftPathRef.current;
+    if (!cur) return;
+    const next = [...cur];
+    for (const p of pts) {
+      const last = next[next.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 3 / zoom)
+        next.push(p);
+    }
+    draftPathRef.current = next;
+    setDraftPath(next);
+  };
+  /** Latest coalesced point of a pointer event (fast drags batch moves). */
+  const lastPoint = (e: React.PointerEvent) => {
+    const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    const last = evs[evs.length - 1];
+    return last
+      ? toCanvas({
+          clientX: last.clientX,
+          clientY: last.clientY,
+        } as React.PointerEvent)
+      : toCanvas(e);
+  };
+
+  const onCanvasMove = (e: React.PointerEvent) => {
+    if (tool === "pen" && draftPathRef.current) {
+      const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      appendPenPoints(
+        (evs.length ? evs : [e.nativeEvent]).map((ev) =>
+          toCanvas({
+            clientX: ev.clientX,
+            clientY: ev.clientY,
+          } as React.PointerEvent),
+        ),
+      );
+      return;
+    }
+    if (draw.current) {
+      if (e.pointerId !== draw.current.pointerId) return;
+      setDrawPreview(drawBoxFrom(lastPoint(e), e.shiftKey));
+      return;
+    }
+    if (resize.current) {
+      if (e.pointerId !== resize.current.pointerId) return;
+      applyResizeAt(lastPoint(e));
+      return;
+    }
+    if (drag.current) {
+      if (e.pointerId !== drag.current.pointerId) return;
+      applyDragAt(lastPoint(e));
+    }
+  };
   const onCanvasUp = (e: React.PointerEvent) => {
-    if (tool === "pen" && draftPath) {
-      if (draftPath.length > 1) {
-        const cx = draftPath.reduce((s, p) => s + p.x, 0) / draftPath.length;
-        const cy = draftPath.reduce((s, p) => s + p.y, 0) / draftPath.length;
-        const xs = draftPath.map((p) => p.x),
-          ys = draftPath.map((p) => p.y);
+    if (tool === "pen" && draftPathRef.current) {
+      appendPenPoints([toCanvas(e)]);
+      const path = draftPathRef.current;
+      draftPathRef.current = null;
+      setDraftPath(null);
+      if (path.length > 1) {
+        const cx = path.reduce((s, p) => s + p.x, 0) / path.length;
+        const cy = path.reduce((s, p) => s + p.y, 0) / path.length;
+        const xs = path.map((p) => p.x),
+          ys = path.map((p) => p.y);
         const el: CanvasElement = {
           ...makeElement("path", {
             x: Math.round(cx),
@@ -1001,7 +1403,7 @@ export default function IconCreator() {
             h: Math.max(8, Math.round(Math.max(...ys) - Math.min(...ys))),
             stroke: penColor,
             strokeWidth: penWidth,
-            points: draftPath.map((p) => ({
+            points: path.map((p) => ({
               x: Math.round(p.x - cx),
               y: Math.round(p.y - cy),
             })),
@@ -1011,19 +1413,21 @@ export default function IconCreator() {
         commit({ ...design, elements: [...design.elements, el] });
         setSelectedId(el.id);
       }
-      setDraftPath(null);
       return;
     }
     if (draw.current) {
+      if (e.pointerId !== draw.current.pointerId) return;
+      // Final box from the RELEASE point, not the last rendered preview:
+      // fast drags may never render intermediate moves before pointerup.
       const p = toCanvas(e);
       const raw = {
         dx: p.x - draw.current.startX,
         dy: p.y - draw.current.startY,
       };
-      const prev = drawPreview;
+      const box = drawBoxFrom(p, e.shiftKey);
       draw.current = null;
       setDrawPreview(null);
-      if (!prev || (prev.w < 4 && prev.h < 4)) {
+      if (box.w < 4 && box.h < 4) {
         // simple click: Penpot-like default size at click point
         const size =
           tool === "board"
@@ -1033,10 +1437,16 @@ export default function IconCreator() {
               : { w: 120, h: armedShape === "ellipse" ? 84 : 120 };
         createFromDraw({ x: p.x, y: p.y, ...size }, { dx: size.w, dy: 0 });
       } else {
-        createFromDraw(prev, raw);
+        createFromDraw(box, raw);
       }
       return;
     }
+    // Finalize move/resize at the release position even if the last
+    // pointermove was coalesced away.
+    if (resize.current && e.pointerId === resize.current.pointerId)
+      applyResizeAt(toCanvas(e));
+    if (drag.current && e.pointerId === drag.current.pointerId)
+      applyDragAt(toCanvas(e));
     setGuides({ x: null, y: null });
     const rz = resize.current;
     if (rz?.moved) {
@@ -1066,15 +1476,39 @@ export default function IconCreator() {
     }
     drag.current = null;
   };
+  const onCanvasCancel = () => {
+    // Pointer cancelled (touch interrupted etc.): drop in-progress draw/pen,
+    // keep move/resize where it stands and record history if it moved.
+    draw.current = null;
+    setDrawPreview(null);
+    draftPathRef.current = null;
+    setDraftPath(null);
+    setGuides({ x: null, y: null });
+    if (resize.current?.moved) {
+      past.current.push(resize.current.before);
+      future.current = [];
+      forceHist((n) => n + 1);
+    }
+    resize.current = null;
+    if (drag.current?.moved) {
+      past.current.push(drag.current.before);
+      future.current = [];
+      forceHist((n) => n + 1);
+    }
+    drag.current = null;
+  };
 
   const startDrag = (e: React.PointerEvent, el: CanvasElement) => {
     if (tool !== "select" || spaceDown || el.locked) return;
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    // Capture on the <svg> (stable node): capturing the element itself can
+    // lose the pointer when it re-renders mid fast-drag.
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     setSelectedId(el.id);
     const p = toCanvas(e);
     drag.current = {
       id: el.id,
+      pointerId: e.pointerId,
       startX: p.x,
       startY: p.y,
       origX: el.x,
@@ -1086,11 +1520,12 @@ export default function IconCreator() {
   const startBoardDrag = (e: React.PointerEvent, b: Board) => {
     if (tool !== "select" || spaceDown) return;
     e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     setSelectedId(b.id);
     const p = toCanvas(e);
     drag.current = {
       id: b.id,
+      pointerId: e.pointerId,
       startX: p.x,
       startY: p.y,
       origX: b.x,
@@ -1106,9 +1541,10 @@ export default function IconCreator() {
   const startResize = (e: React.PointerEvent, sx: number, sy: number) => {
     if (!selBox || tool !== "select") return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     resize.current = {
       id: selectedId!,
+      pointerId: e.pointerId,
       sx,
       sy,
       orig: { x: selBox.x, y: selBox.y, w: selBox.w, h: selBox.h },
@@ -1549,31 +1985,20 @@ export default function IconCreator() {
     onPercent?: (v: number) => void,
   ) => (
     <div className="flex items-center gap-2 rounded-md bg-[#212325] px-2.5 py-2">
-      <input
-        type="color"
-        value={value === "none" || value === "transparent" ? "#ffffff" : value}
-        onFocus={beginTx}
-        onBlur={endTx}
-        onChange={(e) => onChange(e.target.value)}
-        className="h-5 w-5 shrink-0 cursor-pointer rounded border border-white/25 bg-transparent p-0"
-        title={`${label} color`}
-        aria-label={`${label} color`}
+      <ColorPickerButton
+        value={value}
+        label={label}
+        onChange={onChange}
+        beginTx={beginTx}
+        endTx={endTx}
       />
-      <input
-        aria-label={`${label} hex`}
-        value={
-          value === "none" || value === "transparent"
-            ? ""
-            : value.replace("#", "").toUpperCase()
-        }
+      <HexInput
+        ariaLabel={`${label} hex`}
+        value={value}
         placeholder={allowNone ? "NONE" : "HEX"}
-        maxLength={6}
-        onFocus={beginTx}
-        onBlur={endTx}
-        onChange={(e) => {
-          const v = e.target.value.replace(/[^0-9a-fA-F]/g, "");
-          if (v.length === 6) onChange(`#${v.toLowerCase()}`);
-        }}
+        onApply={onChange}
+        beginTx={beginTx}
+        endTx={endTx}
         className="w-full min-w-0 bg-transparent font-mono text-[13px] uppercase tracking-wide text-slate-100 outline-none placeholder:text-slate-500"
       />
       {percent !== undefined && (
@@ -1792,7 +2217,7 @@ export default function IconCreator() {
           className={`px-1.5 py-0.5 text-xs hover:text-white ${el.locked ? "text-[#00d9c0]" : "text-slate-400"}`}
           onClick={() => updateEl(el.id, { locked: !el.locked }, true)}
         >
-          {el.locked ? "🔒" : "🔓"}
+          <LockIcon locked={!!el.locked} />
         </button>
         <button
           title={el.hidden ? "Show" : "Hide"}
@@ -1800,7 +2225,7 @@ export default function IconCreator() {
           className="px-1.5 py-0.5 text-xs text-slate-400 hover:text-white"
           onClick={() => updateEl(el.id, { hidden: !el.hidden }, true)}
         >
-          {el.hidden ? "🙈" : "👁"}
+          <EyeIcon hidden={!!el.hidden} />
         </button>
         <button
           title="Delete layer"
@@ -2104,7 +2529,7 @@ export default function IconCreator() {
                                       )
                                     }
                                   >
-                                    {b.hidden ? "🙈" : "👁"}
+                                    <EyeIcon hidden={!!b.hidden} />
                                   </button>
                                   <button
                                     title="Delete board"
@@ -2446,6 +2871,7 @@ export default function IconCreator() {
                 onPointerDown={onCanvasDown}
                 onPointerMove={onCanvasMove}
                 onPointerUp={onCanvasUp}
+                onPointerCancel={onCanvasCancel}
               >
                 <defs>
                   <pattern
@@ -2526,6 +2952,7 @@ export default function IconCreator() {
                               ? "url(#board-checker)"
                               : b.fill
                           }
+                          fillOpacity={b.fillOpacity ?? 1}
                           stroke="rgba(0,0,0,0.12)"
                           strokeWidth={1 / zoom}
                           className={tool === "select" ? "cursor-move" : ""}
@@ -2573,6 +3000,10 @@ export default function IconCreator() {
                           dangerouslySetInnerHTML={{
                             __html: canvasElementInnerSvg(
                               makeElement(armedShape, {
+                                fill:
+                                  armedShape === "line" ? "none" : "#b6b6b6",
+                                stroke:
+                                  armedShape === "line" ? "#111827" : "none",
                                 w: Math.max(8, drawPreview.w),
                                 h: Math.max(8, drawPreview.h),
                                 strokeWidth: 5,
@@ -3350,43 +3781,34 @@ export default function IconCreator() {
                             : design.background,
                       }}
                     />
-                    <input
-                      aria-label="Canvas background hex"
-                      value={(design.background === "transparent"
-                        ? CANVAS_BG
-                        : design.background
-                      )
-                        .replace("#", "")
-                        .toUpperCase()}
-                      placeholder="E8E9EA"
-                      maxLength={6}
-                      onFocus={beginTx}
-                      onBlur={endTx}
-                      onChange={(e) => {
-                        const v = e.target.value.replace(/[^0-9a-fA-F]/g, "");
-                        if (v.length === 6)
-                          setDesign({
-                            ...design,
-                            background: `#${v.toLowerCase()}`,
-                          });
-                      }}
-                      className="w-full min-w-0 bg-transparent font-mono text-[13px] uppercase tracking-wide text-slate-100 outline-none placeholder:text-slate-500"
-                    />
-                    <input
-                      type="color"
-                      title="Custom background"
-                      aria-label="Custom background color"
+                    <HexInput
+                      ariaLabel="Canvas background hex"
                       value={
                         design.background === "transparent"
                           ? CANVAS_BG
                           : design.background
                       }
-                      onFocus={beginTx}
-                      onBlur={endTx}
-                      onChange={(e) =>
-                        setDesign({ ...design, background: e.target.value })
+                      placeholder="E8E9EA"
+                      onApply={(hex) =>
+                        setDesign({ ...design, background: hex })
                       }
-                      className="h-6 w-8 shrink-0 cursor-pointer rounded border border-white/20 bg-transparent"
+                      beginTx={beginTx}
+                      endTx={endTx}
+                      className="w-full min-w-0 bg-transparent font-mono text-[13px] uppercase tracking-wide text-slate-100 outline-none placeholder:text-slate-500"
+                    />
+                    <ColorPickerButton
+                      value={
+                        design.background === "transparent"
+                          ? CANVAS_BG
+                          : design.background
+                      }
+                      label="Canvas background"
+                      onChange={(hex) =>
+                        setDesign({ ...design, background: hex })
+                      }
+                      beginTx={beginTx}
+                      endTx={endTx}
+                      className="block h-6 w-8 cursor-pointer rounded border border-white/20"
                     />
                   </div>
                   <h2 className="mt-5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -3478,7 +3900,7 @@ export default function IconCreator() {
                           )
                         }
                       >
-                        {selected.locked ? "🔒" : "🔓"}
+                        <LockIcon locked={!!selected.locked} />
                       </button>
                     )}
                     <button
@@ -3500,7 +3922,9 @@ export default function IconCreator() {
                           );
                       }}
                     >
-                      👁
+                      <EyeIcon
+                        hidden={!!(selected?.hidden ?? selectedBoard?.hidden)}
+                      />
                     </button>
                   </div>
                 </section>
@@ -3568,9 +3992,11 @@ export default function IconCreator() {
                         selectedBoard.fill,
                         (v) => updateBoard(selectedBoard.id, { fill: v }),
                         true,
-                        (selectedBoard.opacity ?? 1) * 100,
+                        (selectedBoard.fillOpacity ?? 1) * 100,
                         (v) =>
-                          updateBoard(selectedBoard.id, { opacity: v / 100 }),
+                          updateBoard(selectedBoard.id, {
+                            fillOpacity: v / 100,
+                          }),
                       )}
                     </div>,
                   )}
@@ -3825,8 +4251,8 @@ export default function IconCreator() {
                         selected.fill,
                         (v) => updateEl(selected.id, { fill: v }),
                         true,
-                        selected.opacity * 100,
-                        (v) => updateEl(selected.id, { opacity: v / 100 }),
+                        (selected.fillOpacity ?? 1) * 100,
+                        (v) => updateEl(selected.id, { fillOpacity: v / 100 }),
                       )}
                     </div>,
                   )}
@@ -3839,8 +4265,9 @@ export default function IconCreator() {
                         selected.stroke,
                         (v) => updateEl(selected.id, { stroke: v }),
                         true,
-                        selected.opacity * 100,
-                        (v) => updateEl(selected.id, { opacity: v / 100 }),
+                        (selected.strokeOpacity ?? 1) * 100,
+                        (v) =>
+                          updateEl(selected.id, { strokeOpacity: v / 100 }),
                       )}
                       {slider(
                         "Stroke width",

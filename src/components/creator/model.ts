@@ -11,9 +11,11 @@ export interface IconElement {
   w: number;
   h: number;
   rotation: number;
-  opacity: number; // 0-1
+  opacity: number; // 0-1, whole-element opacity
   fill: string; // hex or "none"
+  fillOpacity?: number; // 0-1, fill only (default 1)
   stroke: string; // hex or "none"
+  strokeOpacity?: number; // 0-1, stroke only (default 1)
   strokeWidth: number;
   radius: number; // corner radius for rect shapes
   text?: string;
@@ -28,6 +30,7 @@ export interface IconElement {
 export interface Design {
   elements: IconElement[];
   background: string; // hex or "transparent"
+  backgroundOpacity?: number; // 0-1 (default 1)
 }
 
 export const uid = () =>
@@ -82,7 +85,9 @@ const esc = (s: string) =>
 
 /** Inner SVG markup for one element, centered on 0,0 (transform applied by caller). */
 export function elementInnerSvg(el: IconElement): string {
-  const paint = `fill="${el.fill}" stroke="${el.stroke}" stroke-width="${el.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
+  const fo = el.fillOpacity ?? 1;
+  const so = el.strokeOpacity ?? 1;
+  const paint = `fill="${el.fill}"${fo < 1 ? ` fill-opacity="${r(fo)}"` : ""} stroke="${el.stroke}"${so < 1 ? ` stroke-opacity="${r(so)}"` : ""} stroke-width="${el.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"`;
   const w2 = r(el.w / 2), h2 = r(el.h / 2);
   switch (el.type) {
     case "circle":
@@ -95,7 +100,7 @@ export function elementInnerSvg(el: IconElement): string {
     case "triangle":
       return `<polygon points="${polygonPoints(el, [[0, -0.5], [0.5, 0.5], [-0.5, 0.5]])}" ${paint}/>`;
     case "line":
-      return `<line x1="${-w2}" y1="0" x2="${w2}" y2="0" fill="none" stroke="${el.stroke === "none" ? el.fill : el.stroke}" stroke-width="${el.strokeWidth}" stroke-linecap="round"/>`;
+      return `<line x1="${-w2}" y1="0" x2="${w2}" y2="0" fill="none" stroke="${el.stroke === "none" ? el.fill : el.stroke}"${so < 1 ? ` stroke-opacity="${r(so)}"` : ""} stroke-width="${el.strokeWidth}" stroke-linecap="round"/>`;
     case "star":
       return `<polygon points="${starPoints(el)}" ${paint}/>`;
     case "heart":
@@ -107,12 +112,12 @@ export function elementInnerSvg(el: IconElement): string {
     case "arrow":
       return `<polygon points="${polygonPoints(el, [[-0.5, -0.18], [0.12, -0.18], [0.12, -0.5], [0.5, 0], [0.12, 0.5], [0.12, 0.18], [-0.5, 0.18]])}" ${paint}/>`;
     case "text":
-      return `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-size="${el.fontSize ?? 52}" font-weight="${el.fontWeight ?? 800}" fill="${el.fill}" stroke="${el.stroke}" stroke-width="${el.stroke === "none" ? 0 : el.strokeWidth}">${esc(el.text ?? "")}</text>`;
+      return `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="Arial, Helvetica, sans-serif" font-size="${el.fontSize ?? 52}" font-weight="${el.fontWeight ?? 800}" fill="${el.fill}"${fo < 1 ? ` fill-opacity="${r(fo)}"` : ""} stroke="${el.stroke}"${so < 1 ? ` stroke-opacity="${r(so)}"` : ""} stroke-width="${el.stroke === "none" ? 0 : el.strokeWidth}">${esc(el.text ?? "")}</text>`;
     case "image":
-      return `<image href="${esc(el.src ?? "")}" x="${-w2}" y="${-h2}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"/>`;
+      return `<image href="${esc(el.src ?? "")}" x="${-w2}" y="${-h2}" width="${el.w}" height="${el.h}" preserveAspectRatio="none"${fo < 1 ? ` opacity="${r(fo)}"` : ""}/>`;
     case "path": {
       const pts = (el.points ?? []).map((p) => `${r(p.x)},${r(p.y)}`).join(" ");
-      return `<polyline points="${pts}" fill="${el.fill}" stroke="${el.stroke}" stroke-width="${el.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      return `<polyline points="${pts}" fill="${el.fill}"${fo < 1 ? ` fill-opacity="${r(fo)}"` : ""} stroke="${el.stroke}"${so < 1 ? ` stroke-opacity="${r(so)}"` : ""} stroke-width="${el.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"/>`;
     }
   }
 }
@@ -124,7 +129,7 @@ export function elementSvg(el: IconElement): string {
 export function designToSvg(design: Design, size = 512): string {
   const bg =
     design.background !== "transparent"
-      ? `<rect width="100" height="100" fill="${design.background}"/>`
+      ? `<rect width="100" height="100" fill="${design.background}"${(design.backgroundOpacity ?? 1) < 1 ? ` fill-opacity="${r(design.backgroundOpacity ?? 1)}"` : ""}/>`
       : "";
   const body = design.elements.filter((e) => !e.hidden).map(elementSvg).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">${bg}${body}</svg>`;
@@ -134,6 +139,8 @@ export function designToJsx(design: Design, componentName: string): string {
   const inner = designToSvg(design)
     .replace(/^<svg[^>]*>/, "")
     .replace(/<\/svg>$/, "")
+    .replace(/fill-opacity=/g, "fillOpacity=")
+    .replace(/stroke-opacity=/g, "strokeOpacity=")
     .replace(/stroke-width=/g, "strokeWidth=")
     .replace(/stroke-linejoin=/g, "strokeLinejoin=")
     .replace(/stroke-linecap=/g, "strokeLinecap=")
