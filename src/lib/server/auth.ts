@@ -19,6 +19,17 @@ function createAuth() {
       enabled: true,
       minPasswordLength: 8,
     },
+    // Google sign-in/register — enabled only when both env vars are set.
+    ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      ? {
+          socialProviders: {
+            google: {
+              clientId: process.env.GOOGLE_CLIENT_ID,
+              clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+            },
+          },
+        }
+      : {}),
   });
 }
 
