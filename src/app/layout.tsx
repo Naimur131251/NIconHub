@@ -36,13 +36,20 @@ export const metadata: Metadata = {
     title: "NIconHub — Every icon. One hub.",
     description: SITE_DESCRIPTION,
     url: "/",
-    images: [{ url: "/icon.svg", alt: "NIconHub logo" }],
+    images: [
+      {
+        url: "/og.png",
+        width: 1200,
+        height: 630,
+        alt: "NIconHub — Every icon. One hub.",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "NIconHub — Every icon. One hub.",
     description: SITE_DESCRIPTION,
-    images: ["/icon.svg"],
+    images: ["/og.png"],
   },
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
