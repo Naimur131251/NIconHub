@@ -726,12 +726,20 @@ export default function IconCreator() {
   const [saved, setSaved] = useState<SavedDesign[]>([]);
   const [notice, setNotice] = useState("");
   const [showPublish, setShowPublish] = useState(false);
-  // AI assistant (Gemini via /api/ai/icon): generate a new icon board from a
-  // prompt, or remix the selected board/elements into a new board beside it.
+  // AI assistant (Gemini via /api/ai/icon): generate a new icon board
+  // from a prompt, or spin a fresh variation of the same idea.
   const [aiOpen, setAiOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
-  const [aiBusy, setAiBusy] = useState<"" | "generate" | "remix">("");
+  const [aiBusy, setAiBusy] = useState<"" | "generate" | "another">("");
   const [aiError, setAiError] = useState("");
+  const [aiStyle, setAiStyle] = useState("rich");
+  const [aiModel, setAiModel] = useState(
+    () =>
+      (typeof window !== "undefined" &&
+        localStorage.getItem("niconhub-ai-model")) ||
+      "auto",
+  );
+  const aiDirectionRef = useRef(-1);
   // In-app dialog (never browser dialogs)
   const [dialog, setDialog] = useState<{
     title: string;
@@ -1858,8 +1866,8 @@ export default function IconCreator() {
 
   /* ── AI assistant ──────────────────────────────────────────────────
      Sparkle button in the toolbar opens a small Penpot-style panel.
-     Generate: prompt -> new board. Remix: selected board/elements +
-     instruction -> new board beside the original (original untouched).
+     Generate: prompt -> new board. Another: same prompt + a fresh
+     creative direction -> variation board.
      Everything lands as normal editable elements; Ctrl+Z undoes it. */
   type AiEl = {
     type: ShapeType;
@@ -1877,69 +1885,6 @@ export default function IconCreator() {
     text?: string;
     fontSize?: number;
   };
-  /** Elements the remix should work on, normalized to 100x100, or null. */
-  const aiSource = (): { elements: AiEl[]; board: Board | null } | null => {
-    const summarize = (els: IconElement[]): AiEl[] =>
-      els
-        .filter((e) => !e.hidden && e.type !== "image" && e.type !== "path")
-        .map((e) => ({
-          type: e.type,
-          name: e.name,
-          x: Math.round(e.x * 10) / 10,
-          y: Math.round(e.y * 10) / 10,
-          w: Math.round(e.w * 10) / 10,
-          h: Math.round(e.h * 10) / 10,
-          rotation: e.rotation,
-          opacity: e.opacity,
-          fill: e.fill,
-          stroke: e.stroke,
-          strokeWidth: Math.round(e.strokeWidth * 10) / 10,
-          radius: Math.round(e.radius * 10) / 10,
-          ...(e.type === "text"
-            ? { text: e.text, fontSize: e.fontSize }
-            : {}),
-        }));
-    if (selectedBoard) {
-      const els = summarize(normalize(design, selectedBoard.id).elements);
-      return els.length ? { elements: els, board: selectedBoard } : null;
-    }
-    const picked = design.elements.filter((e) => selectedIds.includes(e.id));
-    const src = picked.length
-      ? picked
-      : boards.length === 1
-        ? design.elements.filter((e) => e.boardId === boards[0].id)
-        : [];
-    if (!src.length) return null;
-    const parent = boards.find((b) => b.id === src[0].boardId) ?? null;
-    if (parent) {
-      const els = summarize(
-        normalize(design, parent.id).elements.filter((e) =>
-          picked.length ? picked.some((p) => p.id === e.id) : true,
-        ),
-      );
-      return els.length ? { elements: els, board: parent } : null;
-    }
-    // Page-level elements: normalize by their bounding box.
-    const minX = Math.min(...src.map((e) => e.x - e.w / 2));
-    const maxX = Math.max(...src.map((e) => e.x + e.w / 2));
-    const minY = Math.min(...src.map((e) => e.y - e.h / 2));
-    const maxY = Math.max(...src.map((e) => e.y + e.h / 2));
-    const k = 100 / Math.max(maxX - minX, maxY - minY, 1);
-    const els = summarize(
-      src.map((e) => ({
-        ...e,
-        x: 50 + (e.x - (minX + maxX) / 2) * k,
-        y: 50 + (e.y - (minY + maxY) / 2) * k,
-        w: e.w * k,
-        h: e.h * k,
-        radius: e.radius * k,
-        strokeWidth: e.strokeWidth * k,
-        fontSize: e.fontSize ? e.fontSize * k : e.fontSize,
-      })),
-    );
-    return els.length ? { elements: els, board: null } : null;
-  };
-
   /** Drop AI elements (100x100 coords) as a new 420x420 board. */
   const addAiBoard = (els: AiEl[], beside: Board | null, label: string) => {
     const SIZE = 420;
@@ -2001,18 +1946,31 @@ export default function IconCreator() {
     flash("AI icon added as a new board — edit it freely, Ctrl+Z to undo");
   };
 
-  const runAi = async (mode: "generate" | "remix") => {
+  const AI_DIRECTIONS = [
+    "completely different composition and angle than the obvious one",
+    "a clever visual metaphor or two ideas combined into one mark",
+    "unexpected but harmonious color palette, one bold accent",
+    "playful and characterful, with a face or personality if it fits",
+    "premium and glossy, deep layered shading with a bright highlight",
+    "dynamic tilted pose with motion lines or sparkles",
+    "cute chibi proportions — big head/main shape, tiny details",
+    "retro badge feel with a ring or banner element (only this time)",
+  ];
+  const runAi = async (mode: "generate" | "another") => {
     if (aiBusy) return;
-    const prompt = aiPrompt.trim();
-    if (mode === "generate" && prompt.length < 2) {
-      setAiError("Describe the icon first, e.g. “rocket badge, purple”.");
-      return;
+    const basePrompt = aiPrompt.trim();
+    let prompt = basePrompt;
+    if (mode === "another") {
+      // Same idea, fresh creative direction each click (never repeats
+      // the previous direction twice in a row).
+      let idx = Math.floor(Math.random() * AI_DIRECTIONS.length);
+      if (idx === aiDirectionRef.current)
+        idx = (idx + 1) % AI_DIRECTIONS.length;
+      aiDirectionRef.current = idx;
+      prompt = `${basePrompt}. Variation direction: ${AI_DIRECTIONS[idx]}. Make it clearly different from a plain literal version.`;
     }
-    const source = mode === "remix" ? aiSource() : null;
-    if (mode === "remix" && !source) {
-      setAiError(
-        "Select a board (or some elements) first, then AI Remix will redesign it beside the original.",
-      );
+    if (basePrompt.length < 2) {
+      setAiError("Describe the icon first, e.g. “rocket badge, purple”.");
       return;
     }
     setAiBusy(mode);
@@ -2022,9 +1980,10 @@ export default function IconCreator() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          mode,
+          mode: "generate",
           prompt,
-          ...(source ? { elements: source.elements } : {}),
+          style: aiStyle,
+          ...(aiModel !== "auto" ? { model: aiModel } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -2042,10 +2001,11 @@ export default function IconCreator() {
       }
       addAiBoard(
         data.elements,
-        source?.board ?? null,
-        mode === "remix" ? "AI Remix" : "AI Icon",
+        null,
+        mode === "another" ? "AI Variation" : "AI Icon",
       );
-      setAiOpen(false);
+      // Panel stays open so 🎲 Another can spin a fresh variation of
+      // the same idea without retyping the prompt.
     } catch {
       setAiError("AI request failed. Check your connection and try again.");
     } finally {
@@ -4170,7 +4130,7 @@ export default function IconCreator() {
                 <span className={tip}>AI icon</span>
               </button>
               {aiOpen && (
-                <div className="absolute left-1/2 top-full z-50 mt-3 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border border-white/10 bg-[#101012] p-3.5 shadow-2xl shadow-black/70">
+                <div className="absolute left-1/2 top-full z-50 mt-3 w-104 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border border-white/10 bg-[#101012] p-3.5 shadow-2xl shadow-black/70">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                     AI icon assistant
                   </p>
@@ -4190,6 +4150,63 @@ export default function IconCreator() {
                     aria-label="AI icon prompt"
                     className="mt-2 w-full resize-none rounded-md border border-white/10 bg-white/6 px-2.5 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00d9c0]/60 focus:outline-none"
                   />
+                  <div className="mt-3 grid grid-cols-2 items-start gap-3">               
+                    <label className="block text-[11px] font-semibold text-slate-400">
+                      Model
+                      <span className="mt-1.5 block">
+                    <select
+                      value={aiModel}
+                      onChange={(e) => {
+                        setAiModel(e.target.value);
+                        try {
+                          localStorage.setItem(
+                            "niconhub-ai-model",
+                            e.target.value,
+                          );
+                        } catch {
+                          /* private mode */
+                        }
+                      }}
+                      aria-label="AI model"
+                      className="w-full min-w-0 rounded-md border border-white/10 bg-[#212325] px-2 py-1.5 text-xs font-semibold text-slate-200 focus:border-[#00d9c0]/60 focus:outline-none"
+                    >
+                      <option value="auto">Auto — recommended</option>
+                      <option value="gemini-3.8-flash">
+                        Gemini 3.8 Flash — best quality
+                      </option>
+                      <option value="gemini-flash-latest">
+                        Gemini Flash Latest — balanced
+                      </option>
+                      <option value="gemini-3.6-flash">
+                        Gemini 3.6 Flash
+                      </option>
+                      <option value="gemini-3.5-flash-lite">
+                        Gemini 3.5 Flash Lite — fastest
+                      </option>
+                      <option value="gemini-flash-lite-latest">
+                        Gemini Flash Lite Latest
+                      </option>
+                    </select>
+                      </span>
+                    </label>
+                    <label className="block text-[11px] font-semibold text-slate-400">
+                      Style
+                      <span className="mt-1.5 block">
+                        <select
+                          value={aiStyle}
+                          onChange={(e) => setAiStyle(e.target.value)}
+                          aria-label="AI style"
+                          className="w-full min-w-0 rounded-md border border-white/10 bg-[#212325] px-2 py-1.5 text-xs font-semibold text-slate-200 focus:border-[#00d9c0]/60 focus:outline-none"
+                        >
+                          <option value="rich">✨ Rich</option>
+                          <option value="minimal">Minimal</option>
+                          <option value="outline">Outline</option>
+                          <option value="filled">Filled</option>
+                          <option value="bold">Bold</option>
+                        </select>
+                      </span>
+                    </label>
+                  </div>
                   {aiError && (
                     <p className="mt-2 rounded-md border border-amber-400/30 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-200">
                       {aiError}
@@ -4197,25 +4214,25 @@ export default function IconCreator() {
                   )}
                   <div className="mt-2.5 flex gap-2">
                     <button
+                      onClick={() => void runAi("another")}
+                      disabled={!!aiBusy}
+                      title="Same idea, a fresh creative direction — different angle, palette or metaphor"
+                      className="flex-1 rounded-md border border-white/10 bg-[#212325] px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                    >
+                      {aiBusy === "another" ? "Rolling…" : "🎲 Another"}
+                    </button>
+                    <button
                       onClick={() => void runAi("generate")}
                       disabled={!!aiBusy}
                       className="flex-1 rounded-md bg-[#00d9c0] px-3 py-2 text-sm font-bold text-[#06231e] transition hover:bg-[#2ee6cf] disabled:opacity-50"
                     >
                       {aiBusy === "generate" ? "Generating…" : "✨ Generate"}
                     </button>
-                    <button
-                      onClick={() => void runAi("remix")}
-                      disabled={!!aiBusy}
-                      title="Redesign the selected board/elements into a new board beside the original"
-                      className="flex-1 rounded-md border border-white/10 bg-[#212325] px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      {aiBusy === "remix" ? "Remixing…" : "AI Remix"}
-                    </button>
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-                    Generate creates a new board. Remix redesigns the selected
-                    board/elements beside the original — describe the change
-                    above, or leave it empty for a cleaner version.
+                    Generate creates a new board. 🎲 Another spins the same
+                    idea in a fresh creative direction — keep clicking for
+                    more variations.
                   </p>
                 </div>
               )}

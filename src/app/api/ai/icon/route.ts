@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   AI_SYSTEM_GENERATE,
   AI_SYSTEM_META,
-  AI_SYSTEM_REMIX,
   AiNotConfiguredError,
   AiRequestError,
+  aiStyleRules,
   callGemini,
   parseAiJson,
   sanitizeAiElements,
@@ -14,8 +14,7 @@ import {
 /**
  * AI icon assistant for the Icon Creator (Google Gemini free tier).
  * POST /api/ai/icon
- *   { mode: "generate", prompt, style? }         -> { elements }
- *   { mode: "remix", prompt, elements }          -> { elements }
+ *   { mode: "generate", prompt, style?, model? } -> { elements }
  *   { mode: "meta", elements }                   -> { title, tags, category }
  * Without GEMINI_API_KEY: 503 { code: "AI_NOT_CONFIGURED" } and the
  * editor shows a friendly in-app notice. The key never leaves the server.
@@ -60,6 +59,7 @@ export async function POST(req: NextRequest) {
     mode?: string;
     prompt?: string;
     style?: string;
+    model?: string;
     elements?: unknown;
   };
   try {
@@ -69,19 +69,22 @@ export async function POST(req: NextRequest) {
   }
 
   const mode = body.mode ?? "generate";
-  if (!["generate", "remix", "meta"].includes(mode)) {
+  if (!["generate", "meta"].includes(mode)) {
     return NextResponse.json(
       {
         error: "Unknown mode.",
         detail:
-          'Expected {"mode":"generate"|"remix"|"meta","prompt":"...","style":"minimal","elements":[...]}',
+          'Expected {"mode":"generate"|"meta","prompt":"...","style":"rich","model":"auto","elements":[...]}',
       },
       { status: 400 },
     );
   }
   const style = String(body.style ?? "").trim().slice(0, 40);
+  // User-picked model; validated against the server allowlist inside
+  // callGemini — anything else is ignored (Auto chain).
+  const model = String(body.model ?? "").trim().slice(0, 60) || undefined;
   const prompt = String(body.prompt ?? "").trim().slice(0, 500);
-  // Element summary coming back from the editor (remix/meta): sanitize it
+  // Element summary coming back from the editor (meta): sanitize it
   // the same way as model output so nothing unexpected reaches the prompt.
   const current = sanitizeAiElements(body.elements);
 
@@ -96,28 +99,11 @@ export async function POST(req: NextRequest) {
       const text = await callGemini(
         AI_SYSTEM_META,
         `Icon elements: ${JSON.stringify(current)}`,
+        model,
       );
       const meta = sanitizeAiMeta(parseAiJson(text));
       if (!meta) throw new Error("AI returned an unusable suggestion");
       return NextResponse.json(meta);
-    }
-
-    if (mode === "remix") {
-      if (!current.length) {
-        return NextResponse.json(
-          { error: "Select a board or some elements first, then remix." },
-          { status: 400 },
-        );
-      }
-      const instruction =
-        prompt || "Make it cleaner, more modern and more balanced.";
-      const text = await callGemini(
-        AI_SYSTEM_REMIX,
-        `Instruction: ${instruction}\nCurrent elements: ${JSON.stringify(current)}`,
-      );
-      const elements = sanitizeAiElements(parseAiJson(text));
-      if (!elements.length) throw new Error("AI returned no usable shapes");
-      return NextResponse.json({ elements });
     }
 
     // generate
@@ -129,7 +115,8 @@ export async function POST(req: NextRequest) {
     }
     const text = await callGemini(
       AI_SYSTEM_GENERATE,
-      `Design an icon: ${prompt}${style ? `\nStyle: ${style}` : ""}`,
+      `Design an icon: ${prompt}\n${aiStyleRules(style)}\nMake it the most delightful version of this idea — not the first obvious pictogram.`,
+      model,
     );
     const elements = sanitizeAiElements(parseAiJson(text));
     if (!elements.length) throw new Error("AI returned no usable shapes");
