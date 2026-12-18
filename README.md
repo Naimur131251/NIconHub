@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/app/icon.svg" width="96" height="96" alt="NIconHub Logo" />
+<img src="public/og.png" alt="NIconHub — Every icon. One hub." width="100%" />
 
 # NIconHub
 
@@ -44,10 +44,13 @@ Whether you are a **developer** needing clean React/JSX components or a **design
 * **Design-Ready Downloads:** Download crisp **SVG** files or transparent **512px PNG** images directly from your browser.
 
 ### 🛠️ Built-in Icon Creator (`/create`)
-* **100×100 SVG Artboard:** Design custom icons using geometric shapes (circles, stars, hearts, hexagons, arrows), custom typography, and a freehand **Pen tool** (mouse & touch supported).
-* **Full Layer Control:** Drag, resize, rotate, adjust opacity/stroke, manage layers, and use `Undo / Redo` history.
-* **Readability Previews:** Test how your custom icon looks at small UI sizes (`16px`, `24px`, `32px`, `48px`) on transparent or colored backgrounds.
-* **Starter Templates & Remix:** Kickstart designs with built-in templates or hit **🎲 Remix** for instant inspiration.
+A full-page, Penpot-style design workspace — no header, no footer, just the canvas and your tools.
+* **Blank Canvas, Drag-Drawn Boards:** Start from a completely blank canvas and drag to draw one or more **boards**, exactly like Penpot. Shapes, text, and freehand **Pen** strokes are all drag-drawn too — nothing is click-inserted.
+* **Nested Layers:** Elements drawn inside a board become its children in the layers tree (expand/collapse, rename, show/hide, lock, reorder). Drag an element to another board and it re-parents automatically; boards clip their overflow.
+* **Image Import for Tracing:** Drop, paste, or pick a PNG/JPG/SVG/WebP image, lower its opacity, lock it, and design your icon right over it. Imported reference images are **excluded from export by default** (toggle to include them).
+* **Figma-Style Number Scrubbing:** Drag horizontally on any number field — width, height, position, rotation, opacity — to change its value, with the cursor visible across the whole page. Click to type an exact value instead.
+* **Collapsible Design Panel:** Penpot-ordered sections — Layout, Constraints, Typography, Fill, Stroke, Shadow, Blur, Export — that expand and collapse smoothly. Fill/stroke/shadow hex fields are fully editable, with a custom color picker (gradient, hue slider, presets).
+* **Templates, History & Export:** Kickstart a design from built-in templates, undo/redo freely, then export **SVG / PNG**, **Copy SVG / JSX**, save your design, or publish it straight to the Community Gallery.
 
 ### ♥ My Collection & Batch Exports (`/collection`)
 * **Bookmark Favorites:** Save icons while browsing and keep them organized alongside your custom creator designs.
@@ -55,7 +58,8 @@ Whether you are a **developer** needing clean React/JSX components or a **design
 
 ### 👤 Accounts & Cloud Sync
 * **Guest-First Experience:** Everything works out of the box using browser `localStorage` — no sign-up required.
-* **Cross-Device Sync:** Create a free account (powered by **Better Auth** & **MongoDB**) to automatically merge and sync your local favorites and designs across devices.
+* **Email or Google Sign-In:** Create a free account with email & password, or one-click **Continue with Google** (powered by **Better Auth** & **MongoDB**).
+* **Cross-Device Sync:** Your local favorites and designs automatically merge and sync across devices once you sign in.
 
 ### 🌍 Community Gallery (`/community`)
 * **Publish Your Work:** Share your custom-made icons with the world under **CC0** (Public Domain) or **CC BY 4.0** (Attribution) licenses.
@@ -113,7 +117,7 @@ Download any icon as a high-resolution **512×512px transparent PNG** ready to d
 | **Framework** | Next.js 16 (App Router) & React 19 | Server-rendered pages, API routes, and interactive UI |
 | **Language** | TypeScript | End-to-end type safety |
 | **Styling** | Tailwind CSS 4 | Responsive dark developer-tool aesthetic |
-| **Authentication** | Better Auth | Secure email & password sessions |
+| **Authentication** | Better Auth | Email & password + Google sign-in sessions |
 | **Database** | MongoDB | Cloud sync for user favorites, designs, and community gallery |
 | **Icon Engine** | Iconify API + jsDelivr CDN | Resilient SVG proxying with caching, retries, and CDN fallback |
 | **Packaging** | JSZip | Client-side ZIP bundle generation for collections |
@@ -153,6 +157,11 @@ Download any icon as a high-resolution **512×512px transparent PNG** ready to d
    # Application URLs
    BETTER_AUTH_URL=http://localhost:3000
    NEXT_PUBLIC_SITE_URL=http://localhost:3000
+
+   # (Optional) Google sign-in — create an OAuth client in Google Cloud Console
+   # Redirect URI: http://localhost:3000/api/auth/callback/google
+   GOOGLE_CLIENT_ID=<your-google-client-id>
+   GOOGLE_CLIENT_SECRET=<your-google-client-secret>
    ```
 
 4. **Start the development server:**
@@ -166,6 +175,8 @@ Download any icon as a high-resolution **512×512px transparent PNG** ready to d
 ## 📁 Project Structure
 
 ```text
+public/
+└── og.png                     # Social / link-preview banner (1200×630)
 src/
 ├── app/
 │   ├── page.tsx               # Home — unified icon search & explorer
@@ -189,7 +200,7 @@ NIconHub is optimized for **Vercel** (works smoothly on the free tier) and is li
 
 1. Push your repository to GitHub.
 2. Import the project into [Vercel](https://vercel.com).
-3. Add your `MONGODB_URI`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `NEXT_PUBLIC_SITE_URL` in Vercel's Environment Variables settings.
+3. Add your `MONGODB_URI`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `NEXT_PUBLIC_SITE_URL` in Vercel's Environment Variables settings (plus `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` if you want Google sign-in).
 4. Click **Deploy**.
 
 ---
