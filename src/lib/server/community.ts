@@ -204,7 +204,16 @@ export function sanitizeDesign(input: unknown): Design | null {
       el.fontSize = clamp(raw.fontSize, 4, 200, 52);
       el.fontWeight = Math.round(clamp(raw.fontWeight, 100, 900, 800));
     }
-    if (el.type === "path") {
+    if (raw.strokeCap === "butt" || raw.strokeCap === "round" || raw.strokeCap === "square")
+      el.strokeCap = raw.strokeCap;
+    if (raw.strokeJoin === "miter" || raw.strokeJoin === "round" || raw.strokeJoin === "bevel")
+      el.strokeJoin = raw.strokeJoin;
+    if (el.type === "path" && typeof raw.d === "string" && raw.d) {
+      // Boolean/outline result: only M/L/Z + numbers ever reach the SVG.
+      if (raw.d.length > 60000 || !/^[MLZ0-9,.\-\s]+$/.test(raw.d)) return null;
+      el.d = raw.d;
+      el.points = [];
+    } else if (el.type === "path") {
       if (!Array.isArray(raw.points) || raw.points.length > 5000) return null;
       totalPoints += raw.points.length;
       if (totalPoints > MAX_TOTAL_POINTS) return null;

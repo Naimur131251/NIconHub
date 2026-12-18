@@ -8,8 +8,12 @@ import {
   IconElement,
   ShapeType,
   TEMPLATES,
+  booleanElements,
   designToSvg,
   elementInnerSvg,
+  multiPolyToPath,
+  outlineStrokePoly,
+  type BooleanOp,
   makeElement,
   toComponentName,
   toFileName,
@@ -155,6 +159,14 @@ function toLocal(d: Design): LocalDesign {
  * Export rule: selected board if one is selected, else the only board if
  * exactly one exists, else the bounding box of all visible elements.
  */
+/** Scale a boolean/outline path (M/L/Z numbers) for export normalization. */
+function scalePathD(d: string, sx: number, sy: number): string {
+  let i = 0;
+  return d.replace(/-?\d+(?:\.\d+)?/g, (n) => {
+    const v = parseFloat(n) * (i++ % 2 === 0 ? sx : sy);
+    return String(Math.round(v * 100) / 100);
+  });
+}
 function normalize(d: LocalDesign, selectedBoardId?: string | null): Design {
   const boards = (d.boards ?? []).filter((b) => !b.hidden);
   const target =
@@ -184,6 +196,7 @@ function normalize(d: LocalDesign, selectedBoardId?: string | null): Design {
           shadowY: e.shadowY ? e.shadowY * sy : e.shadowY,
           shadowBlur: e.shadowBlur ? e.shadowBlur * sx : e.shadowBlur,
           points: e.points?.map((pt) => ({ x: pt.x * sx, y: pt.y * sy })),
+          d: e.d ? scalePathD(e.d, sx, sy) : e.d,
         })),
     };
   }
@@ -211,6 +224,7 @@ function normalize(d: LocalDesign, selectedBoardId?: string | null): Design {
       shadowY: e.shadowY ? e.shadowY * k : e.shadowY,
       shadowBlur: e.shadowBlur ? e.shadowBlur * k : e.shadowBlur,
       points: e.points?.map((pt) => ({ x: pt.x * k, y: pt.y * k })),
+      d: e.d ? scalePathD(e.d, k, k) : e.d,
     })),
   };
 }
@@ -264,6 +278,7 @@ function normalizedToJsx(design: Design, componentName: string): string {
     .replace(/stroke-width=/g, "strokeWidth=")
     .replace(/stroke-linejoin=/g, "strokeLinejoin=")
     .replace(/stroke-linecap=/g, "strokeLinecap=")
+    .replace(/fill-rule=/g, "fillRule=")
     .replace(/font-family=/g, "fontFamily=")
     .replace(/font-size=/g, "fontSize=")
     .replace(/font-weight=/g, "fontWeight=")
@@ -671,7 +686,23 @@ export default function IconCreator() {
     boards: [],
     canvasV2: true,
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedIdState] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** Single-select (clears any multi-selection). */
+  const setSelectedId = (id: string | null) => {
+    setSelectedIdState(id);
+    setSelectedIds(id ? [id] : []);
+  };
+  /** Shift+click: add/remove from the multi-selection (Boolean). */
+  const toggleSelect = (id: string) => {
+    setSelectedIds((cur) => {
+      const next = cur.includes(id)
+        ? cur.filter((x) => x !== id)
+        : [...cur, id];
+      setSelectedIdState(next.length ? next[next.length - 1] : null);
+      return next;
+    });
+  };
   const [tool, setTool] = useState<
     "select" | "pen" | "board" | "shape" | "text"
   >("select");
@@ -684,6 +715,8 @@ export default function IconCreator() {
     h: number;
   } | null>(null);
   const [showGrid, setShowGrid] = useState(false);
+  const [snapPixel, setSnapPixel] = useState(true);
+  const [showKeylines, setShowKeylines] = useState(false);
   const [iconName, setIconName] = useState("my-icon");
   const [penColor, setPenColor] = useState("#ffffff");
   const [penWidth, setPenWidth] = useState(6);
@@ -693,6 +726,12 @@ export default function IconCreator() {
   const [saved, setSaved] = useState<SavedDesign[]>([]);
   const [notice, setNotice] = useState("");
   const [showPublish, setShowPublish] = useState(false);
+  // AI assistant (Gemini via /api/ai/icon): generate a new icon board from a
+  // prompt, or remix the selected board/elements into a new board beside it.
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiBusy, setAiBusy] = useState<"" | "generate" | "remix">("");
+  const [aiError, setAiError] = useState("");
   // In-app dialog (never browser dialogs)
   const [dialog, setDialog] = useState<{
     title: string;
@@ -745,6 +784,7 @@ export default function IconCreator() {
     blur: false,
     export: true,
     typography: true,
+    boolean: true,
     preview: true,
     exportSave: true,
   });
@@ -918,6 +958,7 @@ export default function IconCreator() {
       if (e.key === "Escape") {
         setShapeMenu(false);
         setBoardMenu(false);
+        setAiOpen(false);
         setFileMenu(false);
         setZoomMenu(false);
         setPalette(null);
@@ -936,7 +977,16 @@ export default function IconCreator() {
         redo();
       } else if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
         e.preventDefault();
-        if (boards.some((b) => b.id === selectedId)) deleteBoard(selectedId);
+        if (selectedIds.length > 1) {
+          commit({
+            ...design,
+            elements: design.elements.filter(
+              (el) => !selectedIds.includes(el.id),
+            ),
+          });
+          setSelectedId(null);
+        } else if (boards.some((b) => b.id === selectedId))
+          deleteBoard(selectedId);
         else deleteElement(selectedId);
       } else if (e.shiftKey && e.key.toLowerCase() === "c") setTool("pen");
       else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1045,6 +1095,90 @@ export default function IconCreator() {
     commit({ ...design, elements: [...design.elements, copy] });
     setSelectedId(copy.id);
   };
+  /** Boolean over the multi-selection (selection order; subtract = first - rest). */
+  const applyBoolean = (op: BooleanOp) => {
+    const els = selectedIds
+      .map((id) => design.elements.find((e) => e.id === id))
+      .filter((e): e is CanvasElement => !!e);
+    if (els.length < 2) return;
+    if (els.some((e) => e.type === "text" || e.type === "image")) {
+      flash("Boolean works on shapes - text/image can't be combined");
+      return;
+    }
+    const result = multiPolyToPath(booleanElements(els, op) ?? []);
+    if (!result) {
+      flash(
+        op === "intersect"
+          ? "No overlap - nothing to keep"
+          : "Boolean produced an empty shape",
+      );
+      return;
+    }
+    const first = els[0];
+    const names: Record<BooleanOp, string> = {
+      union: "Union", subtract: "Subtract",
+      intersect: "Intersect", exclude: "Exclude",
+    };
+    const el: CanvasElement = {
+      ...makeElement("path", {
+        x: result.x, y: result.y, w: result.w, h: result.h,
+        fill: first.fill !== "none" ? first.fill : first.stroke,
+        fillOpacity: first.fillOpacity,
+        stroke: "none", strokeWidth: 0, rotation: 0,
+        opacity: first.opacity,
+      }),
+      name: names[op],
+      d: result.d,
+      boardId: first.boardId ?? null,
+    };
+    const insertAt = Math.max(
+      ...els.map((e) => design.elements.findIndex((x) => x.id === e.id)),
+    );
+    const kept = design.elements.filter((e) => !selectedIds.includes(e.id));
+    kept.splice(Math.min(insertAt, kept.length), 0, el);
+    commit({ ...design, elements: kept });
+    setSelectedId(el.id);
+    flash(`${names[op]} done - Ctrl+Z to undo`);
+  };
+  /** Convert the selected element's stroke into a filled path. */
+  const applyOutlineStroke = () => {
+    if (!selected) return;
+    const result = multiPolyToPath(outlineStrokePoly(selected) ?? []);
+    if (!result) {
+      flash("Nothing to outline - give it a stroke first");
+      return;
+    }
+    const strokeColor =
+      selected.type === "line" && selected.stroke === "none"
+        ? selected.fill
+        : selected.stroke;
+    const el: CanvasElement = {
+      ...makeElement("path", {
+        x: result.x, y: result.y, w: result.w, h: result.h,
+        fill: strokeColor, fillOpacity: selected.strokeOpacity,
+        stroke: "none", strokeWidth: 0, rotation: 0,
+        opacity: selected.opacity,
+      }),
+      name: `${selected.name} outline`,
+      d: result.d,
+      boardId: selected.boardId ?? null,
+    };
+    const idx = design.elements.findIndex((e) => e.id === selected.id);
+    const els = [...design.elements];
+    if (
+      selected.fill !== "none" &&
+      selected.type !== "line" &&
+      selected.type !== "path"
+    ) {
+      els[idx] = { ...selected, stroke: "none" };
+      els.splice(idx + 1, 0, el);
+    } else {
+      els[idx] = el;
+    }
+    commit({ ...design, elements: els });
+    setSelectedId(el.id);
+    flash("Stroke outlined - Ctrl+Z to undo");
+  };
   const reorder = (id: string, dir: 1 | -1) => {
     const idx = design.elements.findIndex((e) => e.id === id);
     if (idx < 0) return;
@@ -1144,6 +1278,9 @@ export default function IconCreator() {
     return { xs, ys };
   };
   const SNAP = 6 / zoom; // ~6 screen px
+  /** Snap to Pixel: whole canvas px when on (default), free decimals when off. */
+  const rp = (v: number) =>
+    snapPixel ? Math.round(v) : Math.round(v * 100) / 100;
   const snapMove = (
     id: string,
     box: { w: number; h: number },
@@ -1188,10 +1325,10 @@ export default function IconCreator() {
       const b: Board = {
         id: uid(),
         name,
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        w: Math.max(20, Math.round(box.w)),
-        h: Math.max(20, Math.round(box.h)),
+        x: rp(box.x),
+        y: rp(box.y),
+        w: Math.max(20, rp(box.w)),
+        h: Math.max(20, rp(box.h)),
         fill: "#ffffff",
       };
       commit({
@@ -1205,10 +1342,10 @@ export default function IconCreator() {
     } else if (tool === "text") {
       const el: CanvasElement = {
         ...makeElement("text", {
-          x: Math.round(box.x),
-          y: Math.round(box.y),
-          w: Math.max(40, Math.round(box.w)),
-          h: Math.max(40, Math.round(box.h)),
+          x: rp(box.x),
+          y: rp(box.y),
+          w: Math.max(40, rp(box.w)),
+          h: Math.max(40, rp(box.h)),
           text: "Text",
           fill: "#111827",
           fontSize: Math.round(Math.max(16, Math.min(72, box.h * 0.5))),
@@ -1223,10 +1360,10 @@ export default function IconCreator() {
     } else if (tool === "shape") {
       const type = armedShape;
       const patch: Partial<IconElement> = {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        w: Math.max(8, Math.round(box.w)),
-        h: Math.max(8, Math.round(box.h)),
+        x: rp(box.x),
+        y: rp(box.y),
+        w: Math.max(8, rp(box.w)),
+        h: Math.max(8, rp(box.h)),
         fill: "#b6b6b6",
         strokeWidth: 5,
         radius:
@@ -1323,10 +1460,10 @@ export default function IconCreator() {
     const dirY = rz.sy === 0 ? 0 : py >= anchorY ? 1 : -1;
     if (w !== o.w || h !== o.h) rz.moved = true;
     const box = {
-      w: Math.round(w),
-      h: Math.round(h),
-      x: rz.sx === 0 ? o.x : Math.round(anchorX + (dirX * w) / 2),
-      y: rz.sy === 0 ? o.y : Math.round(anchorY + (dirY * h) / 2),
+      w: rp(w),
+      h: rp(h),
+      x: rz.sx === 0 ? o.x : rp(anchorX + (dirX * w) / 2),
+      y: rz.sy === 0 ? o.y : rp(anchorY + (dirY * h) / 2),
     };
     setDesign((cur) =>
       (cur.boards ?? []).some((b) => b.id === rz.id)
@@ -1359,8 +1496,8 @@ export default function IconCreator() {
       d.origY + (p.y - d.startY),
     );
     setGuides({ x: snapped.gx, y: snapped.gy });
-    const dx = Math.round(snapped.x) - d.origX,
-      dy = Math.round(snapped.y) - d.origY;
+    const dx = rp(snapped.x) - d.origX,
+      dy = rp(snapped.y) - d.origY;
     if (dx !== 0 || dy !== 0) d.moved = true;
     setDesign((cur) => {
       if ((cur.boards ?? []).some((b) => b.id === d.id)) {
@@ -1377,9 +1514,12 @@ export default function IconCreator() {
       }
       return {
         ...cur,
-        elements: cur.elements.map((el) =>
-          el.id === d.id ? { ...el, x: d.origX + dx, y: d.origY + dy } : el,
-        ),
+        elements: cur.elements.map((el) => {
+          if (el.id === d.id)
+            return { ...el, x: d.origX + dx, y: d.origY + dy };
+          const c = d.children?.find((x) => x.id === el.id);
+          return c ? { ...el, x: c.x + dx, y: c.y + dy } : el;
+        }),
       };
     });
   };
@@ -1448,15 +1588,15 @@ export default function IconCreator() {
           ys = path.map((p) => p.y);
         const el: CanvasElement = {
           ...makeElement("path", {
-            x: Math.round(cx),
-            y: Math.round(cy),
-            w: Math.max(8, Math.round(Math.max(...xs) - Math.min(...xs))),
-            h: Math.max(8, Math.round(Math.max(...ys) - Math.min(...ys))),
+            x: rp(cx),
+            y: rp(cy),
+            w: Math.max(8, rp(Math.max(...xs) - Math.min(...xs))),
+            h: Math.max(8, rp(Math.max(...ys) - Math.min(...ys))),
             stroke: penColor,
             strokeWidth: penWidth,
             points: path.map((p) => ({
-              x: Math.round(p.x - cx),
-              y: Math.round(p.y - cy),
+              x: rp(p.x - cx),
+              y: rp(p.y - cy),
             })),
           }),
           boardId: boardAt(boards, cx, cy)?.id ?? null,
@@ -1561,10 +1701,19 @@ export default function IconCreator() {
     }
     if (spaceDown || el.locked) return;
     e.stopPropagation();
-    // Capture on the <svg> (stable node): capturing the element itself can
-    // lose the pointer when it re-renders mid fast-drag.
+    if (e.shiftKey) {
+      toggleSelect(el.id);
+      return;
+    }
     svgRef.current?.setPointerCapture?.(e.pointerId);
-    setSelectedId(el.id);
+    const group =
+      selectedIds.length > 1 && selectedIds.includes(el.id)
+        ? design.elements
+            .filter((x) => x.id !== el.id && selectedIds.includes(x.id))
+            .map((x) => ({ id: x.id, x: x.x, y: x.y }))
+        : undefined;
+    if (!group) setSelectedId(el.id);
+    else setSelectedIdState(el.id);
     const p = toCanvas(e);
     drag.current = {
       id: el.id,
@@ -1575,6 +1724,7 @@ export default function IconCreator() {
       origY: el.y,
       before: clone(design),
       moved: false,
+      children: group,
     };
   };
   const startBoardDrag = (e: React.PointerEvent, b: Board) => {
@@ -1704,6 +1854,203 @@ export default function IconCreator() {
     commit(ld);
     centerContent(ld);
     setSelectedId(null);
+  };
+
+  /* ── AI assistant ──────────────────────────────────────────────────
+     Sparkle button in the toolbar opens a small Penpot-style panel.
+     Generate: prompt -> new board. Remix: selected board/elements +
+     instruction -> new board beside the original (original untouched).
+     Everything lands as normal editable elements; Ctrl+Z undoes it. */
+  type AiEl = {
+    type: ShapeType;
+    name?: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    rotation?: number;
+    opacity?: number;
+    fill: string;
+    stroke: string;
+    strokeWidth?: number;
+    radius?: number;
+    text?: string;
+    fontSize?: number;
+  };
+  /** Elements the remix should work on, normalized to 100x100, or null. */
+  const aiSource = (): { elements: AiEl[]; board: Board | null } | null => {
+    const summarize = (els: IconElement[]): AiEl[] =>
+      els
+        .filter((e) => !e.hidden && e.type !== "image" && e.type !== "path")
+        .map((e) => ({
+          type: e.type,
+          name: e.name,
+          x: Math.round(e.x * 10) / 10,
+          y: Math.round(e.y * 10) / 10,
+          w: Math.round(e.w * 10) / 10,
+          h: Math.round(e.h * 10) / 10,
+          rotation: e.rotation,
+          opacity: e.opacity,
+          fill: e.fill,
+          stroke: e.stroke,
+          strokeWidth: Math.round(e.strokeWidth * 10) / 10,
+          radius: Math.round(e.radius * 10) / 10,
+          ...(e.type === "text"
+            ? { text: e.text, fontSize: e.fontSize }
+            : {}),
+        }));
+    if (selectedBoard) {
+      const els = summarize(normalize(design, selectedBoard.id).elements);
+      return els.length ? { elements: els, board: selectedBoard } : null;
+    }
+    const picked = design.elements.filter((e) => selectedIds.includes(e.id));
+    const src = picked.length
+      ? picked
+      : boards.length === 1
+        ? design.elements.filter((e) => e.boardId === boards[0].id)
+        : [];
+    if (!src.length) return null;
+    const parent = boards.find((b) => b.id === src[0].boardId) ?? null;
+    if (parent) {
+      const els = summarize(
+        normalize(design, parent.id).elements.filter((e) =>
+          picked.length ? picked.some((p) => p.id === e.id) : true,
+        ),
+      );
+      return els.length ? { elements: els, board: parent } : null;
+    }
+    // Page-level elements: normalize by their bounding box.
+    const minX = Math.min(...src.map((e) => e.x - e.w / 2));
+    const maxX = Math.max(...src.map((e) => e.x + e.w / 2));
+    const minY = Math.min(...src.map((e) => e.y - e.h / 2));
+    const maxY = Math.max(...src.map((e) => e.y + e.h / 2));
+    const k = 100 / Math.max(maxX - minX, maxY - minY, 1);
+    const els = summarize(
+      src.map((e) => ({
+        ...e,
+        x: 50 + (e.x - (minX + maxX) / 2) * k,
+        y: 50 + (e.y - (minY + maxY) / 2) * k,
+        w: e.w * k,
+        h: e.h * k,
+        radius: e.radius * k,
+        strokeWidth: e.strokeWidth * k,
+        fontSize: e.fontSize ? e.fontSize * k : e.fontSize,
+      })),
+    );
+    return els.length ? { elements: els, board: null } : null;
+  };
+
+  /** Drop AI elements (100x100 coords) as a new 420x420 board. */
+  const addAiBoard = (els: AiEl[], beside: Board | null, label: string) => {
+    const SIZE = 420;
+    const k = SIZE / 100;
+    const wrap = canvasWrapRef.current;
+    const viewCx = wrap ? (wrap.clientWidth / 2 - cam.x) / zoom : 210;
+    const viewCy = wrap ? (wrap.clientHeight / 2 - cam.y) / zoom : 210;
+    const rightEdge = boards.length
+      ? Math.max(...boards.map((b) => b.x + b.w / 2))
+      : null;
+    const cx = beside
+      ? Math.max(beside.x + beside.w / 2, rightEdge ?? 0) + 60 + SIZE / 2
+      : rightEdge !== null
+        ? rightEdge + 60 + SIZE / 2
+        : Math.round(viewCx);
+    const cy = beside ? beside.y : boards[0]?.y ?? Math.round(viewCy);
+    const boardId = uid();
+    const used = new Set(boards.map((b) => b.name));
+    let name = label;
+    for (let i = 2; used.has(name); i++) name = `${label} ${i}`;
+    const board: Board = {
+      id: boardId,
+      name,
+      x: Math.round(cx),
+      y: Math.round(cy),
+      w: SIZE,
+      h: SIZE,
+      fill: "transparent",
+    };
+    const elements: CanvasElement[] = els.map((e) => ({
+      ...makeElement(e.type, {
+        ...(e.name ? { name: e.name } : {}),
+        x: Math.round(board.x + (e.x - 50) * k),
+        y: Math.round(board.y + (e.y - 50) * k),
+        w: Math.max(4, Math.round(e.w * k)),
+        h: Math.max(4, Math.round(e.h * k)),
+        rotation: e.rotation ?? 0,
+        opacity: e.opacity ?? 1,
+        fill: e.fill,
+        stroke: e.stroke,
+        strokeWidth: Math.max(0, Math.round((e.strokeWidth ?? 3) * k)),
+        radius: Math.round((e.radius ?? 0) * k),
+        ...(e.type === "text"
+          ? {
+              text: e.text ?? "N",
+              fontSize: Math.round((e.fontSize ?? 52) * k),
+            }
+          : {}),
+      }),
+      boardId,
+    }));
+    commit({
+      ...design,
+      boards: [...boards, board],
+      elements: [...design.elements, ...elements],
+    });
+    setSelectedId(boardId);
+    setTool("select");
+    flash("AI icon added as a new board — edit it freely, Ctrl+Z to undo");
+  };
+
+  const runAi = async (mode: "generate" | "remix") => {
+    if (aiBusy) return;
+    const prompt = aiPrompt.trim();
+    if (mode === "generate" && prompt.length < 2) {
+      setAiError("Describe the icon first, e.g. “rocket badge, purple”.");
+      return;
+    }
+    const source = mode === "remix" ? aiSource() : null;
+    if (mode === "remix" && !source) {
+      setAiError(
+        "Select a board (or some elements) first, then AI Remix will redesign it beside the original.",
+      );
+      return;
+    }
+    setAiBusy(mode);
+    setAiError("");
+    try {
+      const res = await fetch("/api/ai/icon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          prompt,
+          ...(source ? { elements: source.elements } : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        elements?: AiEl[];
+        error?: string;
+        code?: string;
+      };
+      if (!res.ok || !data.elements?.length) {
+        setAiError(
+          data.code === "AI_NOT_CONFIGURED"
+            ? "AI is not configured yet — add a free GEMINI_API_KEY from aistudio.google.com to .env.local (and Vercel env) to enable it."
+            : (data.error ?? "AI request failed. Please try again."),
+        );
+        return;
+      }
+      addAiBoard(
+        data.elements,
+        source?.board ?? null,
+        mode === "remix" ? "AI Remix" : "AI Icon",
+      );
+      setAiOpen(false);
+    } catch {
+      setAiError("AI request failed. Check your connection and try again.");
+    } finally {
+      setAiBusy("");
+    }
   };
 
   /** Icon design for export/preview: imported reference images excluded unless toggled on. */
@@ -2274,11 +2621,13 @@ export default function IconCreator() {
   const elementLayerRow = (el: CanvasElement, indent: boolean) => (
     <li
       key={el.id}
-      className={`group mx-2 flex items-center gap-1 rounded-lg py-1.5 pr-2 text-[13px] ${indent ? "pl-9" : "pl-2"} ${el.id === selectedId ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5"}`}
+      className={`group mx-2 flex items-center gap-1 rounded-lg py-1.5 pr-2 text-[13px] ${indent ? "pl-9" : "pl-2"} ${selectedIds.includes(el.id) ? "bg-[#2d3434] text-[#00d9c0]" : "text-slate-300 hover:bg-white/5"}`}
     >
       <button
         className="min-w-0 flex-1 truncate text-left"
-        onClick={() => setSelectedId(el.id)}
+        onClick={(e) =>
+          e.shiftKey ? toggleSelect(el.id) : setSelectedId(el.id)
+        }
         onDoubleClick={() => renameLayer(el.id, el.name)}
         title="Double-click to rename"
       >
@@ -3188,6 +3537,60 @@ export default function IconCreator() {
                       pointerEvents="none"
                     />
                   )}
+                  {showKeylines &&
+                    (() => {
+                      const kb =
+                        selectedBoard ??
+                        boards.find((b) => b.id === selected?.boardId) ??
+                        (boards.length === 1 ? boards[0] : null);
+                      if (!kb || kb.hidden) return null;
+                      const u = Math.min(kb.w, kb.h) / 24;
+                      const cx = kb.x, cy = kb.y;
+                      const shapes: React.ReactNode[] = [];
+                      const common = {
+                        fill: "none",
+                        stroke: "#00a88f",
+                        strokeWidth: 1 / zoom,
+                        strokeDasharray: `${5 / zoom} ${4 / zoom}`,
+                        pointerEvents: "none" as const,
+                        opacity: 0.75,
+                      };
+                      // live area (20/24) + padding (2/24)
+                      shapes.push(
+                        <rect key="live" x={cx - 10 * u} y={cy - 10 * u} width={20 * u} height={20 * u} {...common} />,
+                        <circle key="circle" cx={cx} cy={cy} r={10 * u} {...common} />,
+                        <rect key="square" x={cx - 9 * u} y={cy - 9 * u} width={18 * u} height={18 * u} {...common} />,
+                        <rect key="rectH" x={cx - 10 * u} y={cy - 8 * u} width={20 * u} height={16 * u} {...common} />,
+                        <rect key="rectV" x={cx - 8 * u} y={cy - 10 * u} width={16 * u} height={20 * u} {...common} />,
+                        <line key="d1" x1={cx - 10 * u} y1={cy - 10 * u} x2={cx + 10 * u} y2={cy + 10 * u} {...common} />,
+                        <line key="d2" x1={cx + 10 * u} y1={cy - 10 * u} x2={cx - 10 * u} y2={cy + 10 * u} {...common} />,
+                        <line key="cx" x1={cx} y1={cy - 12 * u} x2={cx} y2={cy + 12 * u} {...common} />,
+                        <line key="cy" x1={cx - 12 * u} y1={cy} x2={cx + 12 * u} y2={cy} {...common} />,
+                      );
+                      return <g pointerEvents="none">{shapes}</g>;
+                    })()}
+                  {selectedIds.length > 1 &&
+                    design.elements
+                      .filter(
+                        (el) =>
+                          selectedIds.includes(el.id) &&
+                          el.id !== selectedId &&
+                          !el.hidden,
+                      )
+                      .map((el) => (
+                        <rect
+                          key={`multi-${el.id}`}
+                          x={el.x - el.w / 2}
+                          y={el.y - el.h / 2}
+                          width={el.w}
+                          height={el.h}
+                          transform={`rotate(${el.rotation} ${el.x} ${el.y})`}
+                          fill="none"
+                          stroke="#00c9ae"
+                          strokeWidth={1.2 / zoom}
+                          pointerEvents="none"
+                        />
+                      ))}
                   {selBox && !(selBox as IconElement).hidden && (
                     <g
                       transform={`rotate(${selected?.rotation ?? 0} ${selBox.x} ${selBox.y})`}
@@ -3572,6 +3975,31 @@ export default function IconCreator() {
                       <span className="flex-1">Grid</span>
                       <span className="text-xs opacity-70">G</span>
                     </button>
+                    {(
+                      [
+                        ["Snap to pixel", snapPixel, () => setSnapPixel((v) => !v)],
+                        ["Keylines", showKeylines, () => setShowKeylines((v) => !v)],
+                      ] as const
+                    ).map(([label, on, toggle]) => (
+                      <button
+                        key={label}
+                        role="menuitem"
+                        onClick={() => {
+                          toggle();
+                          setBoardMenu(false);
+                        }}
+                        className={`flex w-full items-center gap-3 px-3.5 py-2 text-left text-sm transition ${
+                          on
+                            ? "bg-[#2d3434] font-semibold text-[#00d9c0]"
+                            : "text-slate-200 hover:bg-white/5"
+                        }`}
+                      >
+                        <span className="flex-1">{label}</span>
+                        <span className="text-xs opacity-70">
+                          {on ? "On" : "Off"}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
@@ -3715,6 +4143,82 @@ export default function IconCreator() {
                 <span className="absolute bottom-1 right-1 h-0 w-0 border-b-4 border-l-4 border-b-slate-400 border-l-transparent" />
                 <span className={tip}>Curve (Shift+C)</span>
               </button>
+              <span className="mx-0.5 h-6 w-px shrink-0 bg-white/10" aria-hidden />
+              <button
+                className={toolBtn(aiOpen)}
+                onClick={() => {
+                  setAiOpen((o) => !o);
+                  setShapeMenu(false);
+                  setBoardMenu(false);
+                  setAiError("");
+                }}
+                aria-pressed={aiOpen}
+                aria-label="AI icon assistant"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" />
+                  <path d="M19 15.5l.8 2.2 2.2.8-2.2.8L19 21.5l-.8-2.2-2.2-.8 2.2-.8z" />
+                </svg>
+                <span className={tip}>AI icon</span>
+              </button>
+              {aiOpen && (
+                <div className="absolute left-1/2 top-full z-50 mt-3 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg border border-white/10 bg-[#101012] p-3.5 shadow-2xl shadow-black/70">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    AI icon assistant
+                  </p>
+                  <textarea
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                        e.preventDefault();
+                        void runAi("generate");
+                      }
+                    }}
+                    rows={2}
+                    maxLength={500}
+                    autoFocus
+                    placeholder="Describe an icon… e.g. rocket badge, purple gradient"
+                    aria-label="AI icon prompt"
+                    className="mt-2 w-full resize-none rounded-md border border-white/10 bg-white/6 px-2.5 py-2 text-sm text-white placeholder:text-slate-500 focus:border-[#00d9c0]/60 focus:outline-none"
+                  />
+                  {aiError && (
+                    <p className="mt-2 rounded-md border border-amber-400/30 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-200">
+                      {aiError}
+                    </p>
+                  )}
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      onClick={() => void runAi("generate")}
+                      disabled={!!aiBusy}
+                      className="flex-1 rounded-md bg-[#00d9c0] px-3 py-2 text-sm font-bold text-[#06231e] transition hover:bg-[#2ee6cf] disabled:opacity-50"
+                    >
+                      {aiBusy === "generate" ? "Generating…" : "✨ Generate"}
+                    </button>
+                    <button
+                      onClick={() => void runAi("remix")}
+                      disabled={!!aiBusy}
+                      title="Redesign the selected board/elements into a new board beside the original"
+                      className="flex-1 rounded-md border border-white/10 bg-[#212325] px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/10 disabled:opacity-50"
+                    >
+                      {aiBusy === "remix" ? "Remixing…" : "AI Remix"}
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                    Generate creates a new board. Remix redesigns the selected
+                    board/elements beside the original — describe the change
+                    above, or leave it empty for a cleaner version.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </main>
@@ -3864,6 +4368,36 @@ export default function IconCreator() {
 
           {rightTab === "design" && (
             <>
+              {selectedIds.length > 1 &&
+                section(
+                  "boolean",
+                  `Boolean · ${selectedIds.length} selected`,
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          ["union", "Union", "Join shapes into one"],
+                          ["subtract", "Subtract", "First shape minus the rest"],
+                          ["intersect", "Intersect", "Keep only the overlap"],
+                          ["exclude", "Exclude", "Keep everything except overlap"],
+                        ] as const
+                      ).map(([op, label, title]) => (
+                        <button
+                          key={op}
+                          className={btn}
+                          title={title}
+                          onClick={() => applyBoolean(op)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-500">
+                      Shift+click adds shapes. Subtract cuts the later
+                      shapes out of the first one selected.
+                    </p>
+                  </div>,
+                )}
               {!selected && !selectedBoard && (
                 <section className="border-t border-white/5 px-4 py-4">
                   <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -3925,6 +4459,27 @@ export default function IconCreator() {
                     >
                       % 20
                     </button>
+                  </div>
+                  <div className="mt-4 space-y-2">
+                    {(
+                      [
+                        ["Snap to pixel", snapPixel, () => setSnapPixel((v) => !v),
+                          "Move/resize/draw lands on whole pixels - crisp small icons"],
+                        ["Keylines", showKeylines, () => setShowKeylines((v) => !v),
+                          "Material keyline guides inside the board"],
+                      ] as const
+                    ).map(([label, on, toggle, title]) => (
+                      <button
+                        key={label}
+                        onClick={toggle}
+                        aria-pressed={on}
+                        title={title}
+                        className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-[13px] transition ${on ? "bg-[#2d3434] font-semibold text-[#00d9c0]" : "bg-[#212325] text-slate-300 hover:text-white"}`}
+                      >
+                        <span>{label}</span>
+                        <span className="text-[11px]">{on ? "On" : "Off"}</span>
+                      </button>
+                    ))}
                   </div>
                 </section>
               )}
@@ -4375,6 +4930,67 @@ export default function IconCreator() {
                         0.5,
                         (v) => updateEl(selected.id, { strokeWidth: v }),
                       )}
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[11px] font-medium text-slate-400">
+                          Cap
+                          <select
+                            value={selected.strokeCap ?? "round"}
+                            aria-label="Stroke cap"
+                            onChange={(e) =>
+                              updateEl(
+                                selected.id,
+                                {
+                                  strokeCap: e.target.value as
+                                    | "butt" | "round" | "square",
+                                },
+                                true,
+                              )
+                            }
+                            className="mt-1 w-full rounded-md bg-[#212325] px-2.5 py-2 text-sm capitalize text-white outline-none"
+                          >
+                            {["butt", "round", "square"].map((v) => (
+                              <option key={v} value={v}>
+                                {v[0].toUpperCase() + v.slice(1)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="text-[11px] font-medium text-slate-400">
+                          Join
+                          <select
+                            value={selected.strokeJoin ?? "round"}
+                            aria-label="Stroke join"
+                            onChange={(e) =>
+                              updateEl(
+                                selected.id,
+                                {
+                                  strokeJoin: e.target.value as
+                                    | "miter" | "round" | "bevel",
+                                },
+                                true,
+                              )
+                            }
+                            className="mt-1 w-full rounded-md bg-[#212325] px-2.5 py-2 text-sm capitalize text-white outline-none"
+                          >
+                            {["miter", "round", "bevel"].map((v) => (
+                              <option key={v} value={v}>
+                                {v[0].toUpperCase() + v.slice(1)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <button
+                        className={`${btn} w-full`}
+                        title="Convert stroke into a filled vector shape"
+                        disabled={
+                          selected.stroke === "none" &&
+                          !(selected.type === "line" && selected.fill !== "none")
+                        }
+                        onClick={applyOutlineStroke}
+                      >
+                        Outline stroke
+                      </button>
                     </div>,
                   )}
                   {section(

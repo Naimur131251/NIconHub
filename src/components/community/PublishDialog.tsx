@@ -39,6 +39,8 @@ export default function PublishDialog({
   const [license, setLicense] = useState<CommunityLicense>("cc0");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedIcon | null>(null);
 
@@ -87,6 +89,71 @@ export default function PublishDialog({
       setError("Publishing failed. Check your connection and try again.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** AI name/tags from the design's elements; local fallback if AI is off. */
+  const aiSuggest = async () => {
+    if (aiBusy) return;
+    const elements = design.elements
+      .filter((e) => !e.hidden && e.type !== "image" && e.type !== "path")
+      .map((e) => ({
+        type: e.type,
+        name: e.name,
+        x: e.x,
+        y: e.y,
+        w: e.w,
+        h: e.h,
+        rotation: e.rotation,
+        fill: e.fill,
+        stroke: e.stroke,
+        ...(e.type === "text" ? { text: e.text } : {}),
+      }));
+    const localFallback = () => {
+      const shapes = [...new Set(elements.map((e) => e.type))].filter(
+        (t) => !["circle", "rect", "roundedRect"].includes(t),
+      );
+      const main = shapes[0] ?? elements[0]?.type ?? "icon";
+      const pretty = main.charAt(0).toUpperCase() + main.slice(1);
+      setTitle(`${pretty} Icon`);
+      setTags([...shapes, "icon", "minimal"].join(", "));
+      setAiNote("AI is not configured — suggested locally from your shapes.");
+    };
+    if (!elements.length) {
+      setAiNote("Draw something first, then ask AI for a name.");
+      return;
+    }
+    setAiBusy(true);
+    setAiNote("");
+    try {
+      const res = await fetch("/api/ai/icon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "meta", elements }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        title?: string;
+        tags?: string[];
+        category?: string;
+        code?: string;
+      };
+      if (!res.ok || !data.title) {
+        localFallback();
+        return;
+      }
+      setTitle(data.title);
+      if (data.tags?.length) setTags(data.tags.join(", "));
+      if (
+        data.category &&
+        (COMMUNITY_CATEGORIES as readonly string[]).includes(data.category)
+      ) {
+        setCategory(data.category);
+      }
+      setAiNote("✨ Suggested by AI — edit anything before publishing.");
+    } catch {
+      localFallback();
+    } finally {
+      setAiBusy(false);
     }
   };
 
@@ -168,6 +235,21 @@ export default function PublishDialog({
             )}
 
             <div className="mt-5 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={aiSuggest}
+                  disabled={aiBusy}
+                  className="rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/10 px-3 py-1.5 text-xs font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/20 disabled:opacity-50"
+                >
+                  {aiBusy ? "Thinking…" : "✨ AI suggest name & tags"}
+                </button>
+                {aiNote && (
+                  <p className="text-right text-[11px] leading-snug text-slate-400">
+                    {aiNote}
+                  </p>
+                )}
+              </div>
               <label className={label}>
                 Title *
                 <input
