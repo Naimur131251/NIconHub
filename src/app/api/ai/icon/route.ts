@@ -4,6 +4,7 @@ import {
   AI_SYSTEM_META,
   AI_SYSTEM_REMIX,
   AiNotConfiguredError,
+  AiRequestError,
   callGemini,
   parseAiJson,
   sanitizeAiElements,
@@ -122,6 +123,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(NOT_CONFIGURED, { status: 503 });
     }
     console.error("[ai/icon]", err);
+    if (err instanceof AiRequestError) {
+      // User-safe message (invalid key vs quota vs model) — no key/details.
+      return NextResponse.json(
+        { code: `AI_${err.kind.toUpperCase()}`, error: err.message },
+        { status: err.kind === "quota" ? 429 : 502 },
+      );
+    }
     return NextResponse.json(
       { error: "AI request failed. Please try again in a moment." },
       { status: 502 },
