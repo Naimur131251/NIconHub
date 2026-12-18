@@ -14,7 +14,7 @@ import {
 /**
  * AI icon assistant for the Icon Creator (Google Gemini free tier).
  * POST /api/ai/icon
- *   { mode: "generate", prompt }                 -> { elements }
+ *   { mode: "generate", prompt, style? }         -> { elements }
  *   { mode: "remix", prompt, elements }          -> { elements }
  *   { mode: "meta", elements }                   -> { title, tags, category }
  * Without GEMINI_API_KEY: 503 { code: "AI_NOT_CONFIGURED" } and the
@@ -56,7 +56,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { mode?: string; prompt?: string; elements?: unknown };
+  let body: {
+    mode?: string;
+    prompt?: string;
+    style?: string;
+    elements?: unknown;
+  };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -64,6 +69,17 @@ export async function POST(req: NextRequest) {
   }
 
   const mode = body.mode ?? "generate";
+  if (!["generate", "remix", "meta"].includes(mode)) {
+    return NextResponse.json(
+      {
+        error: "Unknown mode.",
+        detail:
+          'Expected {"mode":"generate"|"remix"|"meta","prompt":"...","style":"minimal","elements":[...]}',
+      },
+      { status: 400 },
+    );
+  }
+  const style = String(body.style ?? "").trim().slice(0, 40);
   const prompt = String(body.prompt ?? "").trim().slice(0, 500);
   // Element summary coming back from the editor (remix/meta): sanitize it
   // the same way as model output so nothing unexpected reaches the prompt.
@@ -113,7 +129,7 @@ export async function POST(req: NextRequest) {
     }
     const text = await callGemini(
       AI_SYSTEM_GENERATE,
-      `Design an icon: ${prompt}`,
+      `Design an icon: ${prompt}${style ? `\nStyle: ${style}` : ""}`,
     );
     const elements = sanitizeAiElements(parseAiJson(text));
     if (!elements.length) throw new Error("AI returned no usable shapes");
@@ -124,14 +140,26 @@ export async function POST(req: NextRequest) {
     }
     console.error("[ai/icon]", err);
     if (err instanceof AiRequestError) {
-      // User-safe message (invalid key vs quota vs model) — no key/details.
+      // Distinct code + Google's sanitized status/message in `detail`
+      // (never the key) so the failure is diagnosable from the response.
       return NextResponse.json(
-        { code: `AI_${err.kind.toUpperCase()}`, error: err.message },
+        {
+          code: `AI_${err.kind.toUpperCase()}`,
+          error: err.message,
+          detail: err.detail || undefined,
+        },
         { status: err.kind === "quota" ? 429 : 502 },
       );
     }
     return NextResponse.json(
-      { error: "AI request failed. Please try again in a moment." },
+      {
+        code: "AI_UPSTREAM",
+        error: "AI request failed. Please try again in a moment.",
+        detail:
+          err instanceof Error
+            ? err.message.replace(/AIza[0-9A-Za-z_-]{10,}/g, "[key]").slice(0, 300)
+            : undefined,
+      },
       { status: 502 },
     );
   }

@@ -211,37 +211,77 @@ export class AiNotConfiguredError extends Error {
 
 export type AiErrorKind =
   | "invalid_key"
+  | "permission_denied"
   | "quota"
   | "model_unavailable"
   | "bad_request"
   | "upstream";
 
-/** Gemini failure with a user-safe message (never contains the API key). */
+/**
+ * Gemini failure with a user-safe message (never contains the API key).
+ * `detail` carries Google's own error status + message (sanitized,
+ * <=300 chars) so failures are diagnosable from the API response itself
+ * without needing Vercel function logs.
+ */
 export class AiRequestError extends Error {
   kind: AiErrorKind;
   status: number;
-  constructor(kind: AiErrorKind, status: number, message: string) {
+  detail: string;
+  constructor(kind: AiErrorKind, status: number, message: string, detail = "") {
     super(message);
     this.name = "AiRequestError";
     this.kind = kind;
     this.status = status;
+    this.detail = detail;
   }
+}
+
+/** Strip anything key-like and cap length before a detail leaves the server. */
+export function sanitizeAiDetail(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[key]")
+    .replace(/([?&]key=)[^&\s"']+/gi, "$1[key]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+}
+
+/** Pull "STATUS: message" out of a Google error body (JSON or plain). */
+export function googleErrorDetail(status: number, body: string): string {
+  try {
+    const parsed = JSON.parse(body) as {
+      error?: { status?: string; message?: string; code?: number };
+    };
+    const e = parsed.error;
+    if (e && (e.message || e.status)) {
+      return sanitizeAiDetail(
+        `HTTP ${status} ${e.status ?? ""}: ${e.message ?? ""}`,
+      );
+    }
+  } catch {
+    /* plain-text body */
+  }
+  return sanitizeAiDetail(`HTTP ${status}: ${body}`);
 }
 
 /**
  * Model fallback chain (Dec 2026): gemini-2.5-flash was deprecated and
  * auto-routes to gemini-3.5-flash-lite, and new AI Studio projects may not
  * have access to older IDs at all — so try current flash models in order.
- * GEMINI_MODEL (if set) always goes first. On 404 / model-not-found we try
- * the next model; auth/quota errors stop immediately (retrying another
- * model cannot fix them).
+ * GEMINI_MODEL (if set) always goes first. We move to the next model on
+ * 404 (not found), 503 UNAVAILABLE (high demand — per-model), and 429
+ * (quota is per-model too), with a short pause between models; only
+ * auth/permission errors stop immediately.
  */
 const MODEL_FALLBACKS = [
+  // Lite models first: far less "high demand" 503s, plenty smart for
+  // shape-JSON icon design. (gemini-3.5-flash-lite is also the model
+  // Google itself redirects deprecated 2.5-flash traffic to.)
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
   "gemini-3.8-flash",
   "gemini-flash-latest",
-  "gemini-3.5-flash-lite",
   "gemini-3.6-flash",
-  "gemini-flash-lite-latest",
   "gemini-2.5-flash",
 ];
 
@@ -251,41 +291,102 @@ function modelChain(): string[] {
   return [...new Set(chain)];
 }
 
-function classify(status: number, detail: string): AiErrorKind {
+export function classifyAiError(status: number, detail: string): AiErrorKind {
   const d = detail.toLowerCase();
   if (status === 429 || d.includes("resource_exhausted") || d.includes("quota"))
     return "quota";
   if (
-    status === 401 ||
-    status === 403 ||
-    d.includes("api key not valid") ||
     d.includes("api_key_invalid") ||
-    d.includes("permission_denied") ||
+    d.includes("api key not valid") ||
+    d.includes("api key expired") ||
+    status === 401 ||
     d.includes("unauthenticated")
   )
     return "invalid_key";
   if (
+    status === 403 ||
+    d.includes("permission_denied") ||
+    d.includes("permission denied") ||
+    d.includes("has not been used") ||
+    d.includes("is disabled") ||
+    d.includes("referer") ||
+    d.includes("ip address") ||
+    d.includes("blocked")
+  )
+    return "permission_denied";
+  if (
     status === 404 ||
+    d.includes("not_found") ||
     d.includes("not found") ||
     d.includes("not supported for generatecontent") ||
     d.includes("is not available")
   )
     return "model_unavailable";
-  if (status === 400) return "bad_request";
+  if (
+    status === 503 ||
+    d.includes("unavailable") ||
+    d.includes("high demand") ||
+    d.includes("overloaded")
+  )
+    return "model_unavailable";
+  if (status === 400 || d.includes("invalid_argument")) return "bad_request";
   return "upstream";
 }
 
 const USER_MESSAGES: Record<AiErrorKind, string> = {
   invalid_key:
-    "AI key was rejected by Google. Check GEMINI_API_KEY in Vercel env (copy it again from aistudio.google.com, no quotes/spaces), then redeploy.",
+    "Google says the API key is invalid. Re-copy GEMINI_API_KEY from aistudio.google.com into Vercel env (no quotes/spaces), then redeploy.",
+  permission_denied:
+    "Google denied permission for this key/project. In AI Studio/Google Cloud check: Generative Language API enabled, key has no website/IP restriction blocking server calls, and the project is the one the key was made in. See detail.",
   quota:
     "AI free quota is used up for now. Wait a bit and try again, or check quota in Google AI Studio.",
   model_unavailable:
-    "No Gemini model was available for this API key. Set GEMINI_MODEL in Vercel env to a model your AI Studio shows (e.g. gemini-3.8-flash), then redeploy.",
+    "All Gemini models are busy or unavailable right now (high demand). Wait a minute and try again. See detail.",
   bad_request:
-    "AI request was rejected by Google. Check Vercel function logs for the exact error.",
+    "Google rejected the AI request shape. See detail for Google's exact reason.",
   upstream: "AI request failed. Please try again in a moment.",
 };
+
+/**
+ * Request-shape variants, tried in order on HTTP 400 INVALID_ARGUMENT.
+ * Some models/projects reject responseMimeType or systemInstruction;
+ * rather than failing, retry with a plainer body that every
+ * generateContent endpoint accepts. Auth/quota/model errors never
+ * retry variants (a different body cannot fix them).
+ */
+function requestBody(
+  variant: number,
+  system: string,
+  user: string,
+): Record<string, unknown> {
+  if (variant === 0) {
+    return {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: {
+        // NOTE: no temperature/topP/topK — Gemini 3+ deprecates
+        // sampling controls and newer models reject them with 400.
+        maxOutputTokens: 4096,
+        responseMimeType: "application/json",
+      },
+    };
+  }
+  if (variant === 1) {
+    // Same, but without responseMimeType (unsupported on some models).
+    return {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { maxOutputTokens: 4096 },
+    };
+  }
+  // Plainest shape: system prompt folded into the user turn,
+  // no systemInstruction, no generationConfig at all.
+  return {
+    contents: [
+      { role: "user", parts: [{ text: `${system}\n\n${user}` }] },
+    ],
+  };
+}
 
 /** One Gemini generateContent call, with model fallback. Throws AiNotConfiguredError without a key. */
 export async function callGemini(
@@ -297,58 +398,85 @@ export async function callGemini(
 
   let lastError: AiRequestError | null = null;
   for (const model of modelChain()) {
-    let res: Response;
-    try {
-      res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            // Documented auth for the Gemini Developer API (never Bearer).
-            "x-goog-api-key": key,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: user }] }],
-            generationConfig: {
-              // NOTE: no temperature/topP/topK — Gemini 3+ deprecates
-              // sampling controls and newer models reject them with 400.
-              maxOutputTokens: 4096,
-              responseMimeType: "application/json",
+    for (let variant = 0; variant < 3; variant++) {
+      let res: Response;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              // Documented auth for the Gemini Developer API (never Bearer).
+              "x-goog-api-key": key,
             },
-          }),
-          signal: AbortSignal.timeout(45_000),
-        },
+            body: JSON.stringify(requestBody(variant, system, user)),
+            signal: AbortSignal.timeout(45_000),
+          },
+        );
+      } catch (err) {
+        console.error(`[ai/gemini] model=${model} network error`, err);
+        throw new AiRequestError(
+          "upstream",
+          502,
+          USER_MESSAGES.upstream,
+          sanitizeAiDetail(
+            `Network error reaching Google: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
+      }
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: {
+            content?: { parts?: { text?: string }[] };
+            finishReason?: string;
+          }[];
+          promptFeedback?: { blockReason?: string };
+        };
+        const text = (data.candidates?.[0]?.content?.parts ?? [])
+          .map((part) => part.text ?? "")
+          .join("");
+        if (!text.trim()) {
+          const why =
+            data.promptFeedback?.blockReason ??
+            data.candidates?.[0]?.finishReason ??
+            "empty response";
+          throw new AiRequestError(
+            "upstream",
+            502,
+            USER_MESSAGES.upstream,
+            sanitizeAiDetail(`Model ${model} returned no text (${why})`),
+          );
+        }
+        return text;
+      }
+
+      const body = await res.text().catch(() => "");
+      const detail = googleErrorDetail(res.status, body);
+      // Server-side only (Vercel function logs). Never log the key.
+      console.error(
+        `[ai/gemini] model=${model} variant=${variant} status=${res.status} body=${body.slice(0, 500)}`,
       );
-    } catch (err) {
-      console.error(`[ai/gemini] model=${model} network error`, err);
-      throw new AiRequestError("upstream", 502, USER_MESSAGES.upstream);
+      const kind = classifyAiError(res.status, detail);
+      lastError = new AiRequestError(
+        kind,
+        res.status,
+        USER_MESSAGES[kind],
+        `model=${model} ${detail}`,
+      );
+      if (kind === "bad_request" && variant < 2) continue; // plainer body
+      if (kind === "model_unavailable" || kind === "quota") {
+        // 404 not-found, 503 high-demand and 429 quota are all
+        // per-model — the next model may work fine. Short pause so a
+        // demand spike gets a moment to pass, then try the next ID.
+        // Only fail once every model in the chain is exhausted.
+        await new Promise((r) => setTimeout(r, 600));
+        break;
+      }
+      // invalid key / permission / upstream: stop, say exactly why.
+      throw lastError;
     }
-
-    if (res.ok) {
-      const data = (await res.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const text = (data.candidates?.[0]?.content?.parts ?? [])
-        .map((part) => part.text ?? "")
-        .join("");
-      if (!text.trim())
-        throw new AiRequestError("upstream", 502, USER_MESSAGES.upstream);
-      return text;
-    }
-
-    const detail = await res.text().catch(() => "");
-    // Server-side only (Vercel function logs). Never log the key.
-    console.error(
-      `[ai/gemini] model=${model} status=${res.status} body=${detail.slice(0, 500)}`,
-    );
-    const kind = classify(res.status, detail);
-    lastError = new AiRequestError(kind, res.status, USER_MESSAGES[kind]);
-    // Only a missing/unavailable model is worth retrying with the next ID.
-    // A 400 that says the model is unsupported also falls through via
-    // classify(); other 400/401/403/429 stop here with a clear message.
-    if (kind !== "model_unavailable") throw lastError;
   }
   throw (
     lastError ??
@@ -356,6 +484,7 @@ export async function callGemini(
       "model_unavailable",
       404,
       USER_MESSAGES.model_unavailable,
+      "No model in the fallback chain was available for this key.",
     )
   );
 }
