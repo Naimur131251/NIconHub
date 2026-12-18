@@ -467,6 +467,12 @@ function requestBody(
         // sampling controls and newer models reject them with 400.
         maxOutputTokens: 8192,
         responseMimeType: "application/json",
+        // Icon JSON needs little reasoning; default thinking (medium
+        // on 3.8 Flash) made responses slow enough to hit timeouts.
+        // "low" is supported across the whole chain ("minimal" is
+        // rejected with 400 on 3.8 Flash). If a model rejects this
+        // field, the 400 variant retry below drops it.
+        thinkingConfig: { thinkingLevel: "low" },
       },
     };
   }
@@ -487,6 +493,11 @@ function requestBody(
   };
 }
 
+/** Per-attempt cap: a hung model must not eat the whole request. */
+const PER_MODEL_TIMEOUT_MS = 25_000;
+/** Total budget across the whole fallback chain (Vercel-safe). */
+const TOTAL_BUDGET_MS = 50_000;
+
 /** One Gemini generateContent call, with model fallback. Throws AiNotConfiguredError without a key. */
 export async function callGemini(
   system: string,
@@ -496,9 +507,15 @@ export async function callGemini(
   const key = process.env.GEMINI_API_KEY?.trim();
   if (!key) throw new AiNotConfiguredError();
 
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastError: AiRequestError | null = null;
   for (const model of modelChain(requestedModel)) {
+    // Don't start another model if the total budget is nearly spent —
+    // return the best error we have instead of hanging the function.
+    if (Date.now() > deadline - 3_000) break;
     for (let variant = 0; variant < 3; variant++) {
+      const remaining = deadline - Date.now();
+      if (remaining < 3_000) break;
       let res: Response;
       try {
         res = await fetch(
@@ -511,19 +528,26 @@ export async function callGemini(
               "x-goog-api-key": key,
             },
             body: JSON.stringify(requestBody(variant, system, user)),
-            signal: AbortSignal.timeout(45_000),
+            signal: AbortSignal.timeout(
+              Math.min(PER_MODEL_TIMEOUT_MS, remaining),
+            ),
           },
         );
       } catch (err) {
+        // Network error / timeout is per-model too (a hung or
+        // overloaded model must not kill the request): record it and
+        // fall through to the next model, like 503/429.
         console.error(`[ai/gemini] model=${model} network error`, err);
-        throw new AiRequestError(
+        lastError = new AiRequestError(
           "upstream",
           502,
           USER_MESSAGES.upstream,
           sanitizeAiDetail(
-            `Network error reaching Google: ${err instanceof Error ? err.message : String(err)}`,
+            `model=${model} Network error reaching Google: ${err instanceof Error ? err.message : String(err)}`,
           ),
         );
+        await new Promise((r) => setTimeout(r, 600));
+        break;
       }
 
       if (res.ok) {
@@ -542,12 +566,13 @@ export async function callGemini(
             data.promptFeedback?.blockReason ??
             data.candidates?.[0]?.finishReason ??
             "empty response";
-          throw new AiRequestError(
+          lastError = new AiRequestError(
             "upstream",
             502,
             USER_MESSAGES.upstream,
             sanitizeAiDetail(`Model ${model} returned no text (${why})`),
           );
+          break; // empty/blocked on this model — try the next one
         }
         return text;
       }
